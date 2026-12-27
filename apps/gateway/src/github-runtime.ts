@@ -6,7 +6,7 @@ export async function resolveGitHubSkillTarget(rawUrl: string, options: { token?
   const parsed = parseGitHubSkillInput(rawUrl);
   if ((parsed.inputKind === "raw" || parsed.inputKind === "blob") && !new URL(rawUrl).pathname.endsWith("/SKILL.md")) throw new Error("INVALID_SKILL_FILE");
   try {
-    const { snapshot, target } = await new GitHubSourceClient(options).fetchSkillSnapshot(parsed);
+    const { snapshot, target } = await new GitHubSourceClient(options).fetchSkillSnapshot(parsed, { contentMode: "metadata" });
     return { ...target, scope_id: snapshot.scope_id, target_key: snapshot.target_key, file_count: snapshot.files.length, total_bytes: snapshot.total_bytes };
   } catch (error) {
     if (error instanceof SkillChoiceRequired) {

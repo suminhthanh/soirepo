@@ -312,4 +312,39 @@ describe("remaining phase boundaries", () => {
     expect(snapshot.files[0]?.path).toBe("SKILL.md");
     expect(snapshot.files[1]?.path).toBe("scripts/run.sh");
   });
+
+  it("resolves large repos in 3 API calls with zero /git/blobs/ requests in metadata mode", async () => {
+    const commit = "9".repeat(40);
+    const urls: string[] = [];
+    const tree = [
+      { path: "SKILL.md", mode: "100644", type: "blob", sha: "a".repeat(40), size: 20 },
+      ...Array.from({ length: 250 }, (_, idx) => ({
+        path: `docs/f-${String(idx).padStart(3, "0")}.md`,
+        mode: "100644",
+        type: "blob",
+        sha: `${String(idx).padStart(3, "0")}${"d".repeat(37)}`,
+        size: 100
+      }))
+    ];
+    const client = new GitHubSourceClient({
+      fetchImpl: async (input) => {
+        const url = String(input);
+        urls.push(url);
+        if (url.endsWith("/repos/acme/huge-skill")) {
+          return new Response(JSON.stringify({ id: 200, full_name: "acme/huge-skill", private: false, visibility: "public", default_branch: "main", license: { spdx_id: "MIT" } }), { status: 200 });
+        }
+        if (url.endsWith("/git/ref/heads/main")) return new Response(JSON.stringify({ object: { sha: commit } }), { status: 200 });
+        if (url.endsWith("/commits/main")) return new Response(JSON.stringify({ sha: commit }), { status: 200 });
+        if (url.includes(`/git/trees/${commit}?recursive=1`)) {
+          return new Response(JSON.stringify({ truncated: false, tree }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ message: "unexpected_blob_call" }), { status: 500 });
+      }
+    });
+    const parsed = parseGitHubSkillInput("https://github.com/acme/huge-skill");
+    const { snapshot } = await client.fetchSkillSnapshot(parsed, { contentMode: "metadata" });
+    expect(snapshot.files.length).toBe(251);
+    expect(urls.filter((u) => u.includes("/git/blobs/")).length).toBe(0);
+    expect(urls.length).toBeLessThanOrEqual(4);
+  });
 });

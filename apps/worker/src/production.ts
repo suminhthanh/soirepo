@@ -1,10 +1,12 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { assemblePublicReport } from "@soirepo/reports";
 import { loadSkillsPolicy } from "@soirepo/policy";
 import { buildEvidenceBundle, createFetchProviderTransport, reviewEvidence, AiBudgetLedger, type ReviewerProviderId } from "@soirepo/review";
 import { normalizeAndDedupeFindings, runExternalEngine } from "@soirepo/scanners";
-import { GitHubSourceClient, parseGitHubSkillInput } from "@soirepo/source";
+import { findMissingReferencedScripts, GitHubSourceClient, parseGitHubSkillInput } from "@soirepo/source";
 import type { PublicEngineSummaryV1, PublicReportV1 } from "@soirepo/contracts";
 import { StandaloneExternalWorker, type WorkerApiClient, type WorkerExecutionOutcome, type WorkerLease } from "./index.js";
 
@@ -24,13 +26,52 @@ export interface ProductionWorkerConfig {
   scratchRoot: string;
 }
 
-function writeSnapshot(dir: string, snapshot: Awaited<ReturnType<GitHubSourceClient["fetchSkillSnapshot"]>>["snapshot"]): void {
-  for (const file of snapshot.files) {
-    const relative = file.path === "." ? "SKILL.md" : file.path;
-    const destination = path.resolve(dir, relative);
-    if (!destination.startsWith(`${path.resolve(dir)}${path.sep}`)) throw new Error("SNAPSHOT_PATH_ESCAPE");
-    fs.mkdirSync(path.dirname(destination), { recursive: true });
-    fs.writeFileSync(destination, file.content, { mode: 0o600, flag: "wx" });
+async function populateSnapshotFromTarball(params: {
+  owner: string;
+  repo: string;
+  commit: string;
+  token?: string;
+  attemptDir: string;
+  snapshot: Awaited<ReturnType<GitHubSourceClient["fetchSkillSnapshot"]>>["snapshot"];
+}): Promise<void> {
+  const tarDir = fs.mkdtempSync(path.join(os.tmpdir(), "soirepo-tarball-"));
+  const archivePath = path.join(tarDir, "repo.tar.gz");
+  const extractDir = path.join(tarDir, "src");
+  fs.mkdirSync(extractDir, { recursive: true });
+  try {
+    const headers: Record<string, string> = {
+      "User-Agent": "SoiRepo/1.0 (+https://soirepo.zerobin.cc)",
+      ...(params.token ? { Authorization: `Bearer ${params.token}` } : {})
+    };
+    const url = `https://codeload.github.com/${encodeURIComponent(params.owner)}/${encodeURIComponent(params.repo)}/tar.gz/${encodeURIComponent(params.commit)}`;
+    const response = await fetch(url, { headers, redirect: "follow" });
+    if (!response.ok) throw new Error(`GITHUB_TARBALL_HTTP_${response.status}`);
+    const arrayBuffer = await response.arrayBuffer();
+    fs.writeFileSync(archivePath, Buffer.from(arrayBuffer), { mode: 0o600 });
+    execFileSync("tar", ["-xzf", archivePath, "-C", extractDir, "--strip-components=1", "--no-same-owner", "--no-same-permissions"], { stdio: "ignore" });
+
+    const realExtractDir = fs.realpathSync(extractDir);
+    const scopePrefix = params.snapshot.path === "." ? "" : params.snapshot.path;
+    for (const file of params.snapshot.files) {
+      const relInRepo = scopePrefix ? path.posix.join(scopePrefix, file.path) : file.path;
+      const srcPath = path.resolve(realExtractDir, relInRepo);
+      if (!srcPath.startsWith(`${realExtractDir}${path.sep}`)) throw new Error("TARBALL_PATH_ESCAPE");
+      if (!fs.existsSync(srcPath)) continue;
+      const lstat = fs.lstatSync(srcPath);
+      if (!lstat.isFile() || lstat.isSymbolicLink()) continue;
+      const realSrcPath = fs.realpathSync(srcPath);
+      if (!realSrcPath.startsWith(`${realExtractDir}${path.sep}`)) throw new Error("TARBALL_PATH_ESCAPE");
+      const bytes = fs.readFileSync(realSrcPath);
+      file.content = bytes.toString("utf8");
+      const relative = file.path === "." ? "SKILL.md" : file.path;
+      const destination = path.resolve(params.attemptDir, relative);
+      if (!destination.startsWith(`${path.resolve(params.attemptDir)}${path.sep}`)) throw new Error("SNAPSHOT_PATH_ESCAPE");
+      fs.mkdirSync(path.dirname(destination), { recursive: true });
+      fs.writeFileSync(destination, bytes, { mode: 0o600, flag: "wx" });
+    }
+    params.snapshot.missing_essential = findMissingReferencedScripts(params.snapshot.files);
+  } finally {
+    fs.rmSync(tarDir, { recursive: true, force: true });
   }
 }
 
@@ -45,11 +86,18 @@ export function createProductionExecutor(config: ProductionWorkerConfig) {
     if (signal.aborted) return { outcome: "failed", error_code: "CANCELED_BEFORE_FETCH" };
     const parsed = parseGitHubSkillInput(`https://github.com/${lease.spec.repository}/tree/${lease.spec.commit_sha}/${lease.spec.scope_path === "." ? "" : lease.spec.scope_path}`);
     const source = new GitHubSourceClient({ token: config.githubToken, timeoutMs: 60_000 });
-    const { snapshot } = await source.fetchSkillSnapshot(parsed, { domain_id: lease.spec.domain_id });
+    const { snapshot } = await source.fetchSkillSnapshot(parsed, { domain_id: lease.spec.domain_id, contentMode: "metadata" });
     if (snapshot.commit !== lease.spec.commit_sha || snapshot.scope_id !== lease.spec.scope_id || snapshot.target_key !== lease.spec.target_key || snapshot.snapshot_hash !== lease.spec.snapshot_hash) {
       return { outcome: "failed", error_code: "FETCHED_SNAPSHOT_BINDING_MISMATCH" };
     }
-    writeSnapshot(attemptDir, snapshot);
+    await populateSnapshotFromTarball({
+      owner: parsed.owner,
+      repo: parsed.repo,
+      commit: snapshot.commit,
+      token: config.githubToken,
+      attemptDir,
+      snapshot
+    });
     const [skillspector, cisco] = await Promise.all([
       runExternalEngine("skillspector", { imageDigest: config.scannerImageDigest, sourceDir: attemptDir, command: ["skillspector", "scan", "/workspace", "--no-llm", "--format", "json"], version: "2.14.0", ruleset: "static-no-llm" }),
       runExternalEngine("cisco", { imageDigest: config.scannerImageDigest, sourceDir: attemptDir, command: ["skill-scanner", "scan", "/workspace", "--use-behavioral", "--format", "json"], version: "2.3.4", ruleset: "default-behavioral" })

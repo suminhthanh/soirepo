@@ -886,6 +886,7 @@ export class GitHubSourceClient {
   async fetchSkillSnapshot(parsed: ParsedGitHubInput, options: {
     domain_id?: string;
     limits?: Partial<SnapshotLimits>;
+    contentMode?: "blobs" | "metadata";
   } = {}): Promise<{ snapshot: SkillSnapshot; target: GitHubResolvedTarget }> {
     const deadlineMs = Date.now() + this.timeoutMs;
     const limits: SnapshotLimits = { ...DEFAULT_SKILL_LIMITS, ...options.limits };
@@ -963,7 +964,7 @@ export class GitHubSourceClient {
       if (pa !== pb) return pa - pb;
       return a.normalizedRel < b.normalizedRel ? -1 : a.normalizedRel > b.normalizedRel ? 1 : 0;
     });
-    const blobsToFetch: Array<{ normalizedRel: string; mode: string; sha: string }> = [];
+    const blobsToFetch: Array<{ normalizedRel: string; mode: string; sha: string; size: number }> = [];
     let plannedBytes = 0;
     for (const item of candidateBlobs) {
       if (blobsToFetch.length >= limits.maxFiles) {
@@ -976,43 +977,56 @@ export class GitHubSourceClient {
         continue;
       }
       plannedBytes += estSize;
-      blobsToFetch.push({ normalizedRel: item.normalizedRel, mode: item.mode, sha: item.sha });
+      blobsToFetch.push({ normalizedRel: item.normalizedRel, mode: item.mode, sha: item.sha, size: estSize });
     }
     let totalBytes = 0;
-    const ownerPart = safeGitHubPathPart(parsed.owner);
-    const repoPart = safeGitHubPathPart(parsed.repo);
-    const BLOB_FETCH_CONCURRENCY = 16;
-    for (let i = 0; i < blobsToFetch.length; i += BLOB_FETCH_CONCURRENCY) {
-      const batch = blobsToFetch.slice(i, i + BLOB_FETCH_CONCURRENCY);
-      const fetched = await Promise.all(
-        batch.map(async (item) => {
-          const blob = await this.getJson<{ encoding?: string; content?: string }>(
-            `/repos/${ownerPart}/${repoPart}/git/blobs/${safeGitHubPathPart(item.sha)}`,
-            deadlineMs
-          );
-          if (blob.encoding !== "base64" || typeof blob.content !== "string") throw new SourceError("GITHUB_BLOB_INVALID", "GitHub blob was not returned as base64");
-          const bytes = Buffer.from(blob.content.replace(/\s+/g, ""), "base64");
-          if (bytes.length > limits.maxFileBytes) return null;
-          return {
-            path: item.normalizedRel,
-            mode: item.mode,
-            size: bytes.length,
-            sha256: sha256Hex(bytes),
-            content: bytes.toString("utf8")
-          } satisfies SnapshotFile;
-        })
-      );
-      for (const file of fetched) {
-        if (!file) {
-          truncated = true;
-          continue;
+    if (options.contentMode === "metadata") {
+      for (const item of blobsToFetch) {
+        totalBytes += item.size;
+        files.push({
+          path: item.normalizedRel,
+          mode: item.mode,
+          size: item.size,
+          sha256: item.sha,
+          content: ""
+        });
+      }
+    } else {
+      const ownerPart = safeGitHubPathPart(parsed.owner);
+      const repoPart = safeGitHubPathPart(parsed.repo);
+      const BLOB_FETCH_CONCURRENCY = 16;
+      for (let i = 0; i < blobsToFetch.length; i += BLOB_FETCH_CONCURRENCY) {
+        const batch = blobsToFetch.slice(i, i + BLOB_FETCH_CONCURRENCY);
+        const fetched = await Promise.all(
+          batch.map(async (item) => {
+            const blob = await this.getJson<{ encoding?: string; content?: string }>(
+              `/repos/${ownerPart}/${repoPart}/git/blobs/${safeGitHubPathPart(item.sha)}`,
+              deadlineMs
+            );
+            if (blob.encoding !== "base64" || typeof blob.content !== "string") throw new SourceError("GITHUB_BLOB_INVALID", "GitHub blob was not returned as base64");
+            const bytes = Buffer.from(blob.content.replace(/\s+/g, ""), "base64");
+            if (bytes.length > limits.maxFileBytes) return null;
+            return {
+              path: item.normalizedRel,
+              mode: item.mode,
+              size: bytes.length,
+              sha256: sha256Hex(bytes),
+              content: bytes.toString("utf8")
+            } satisfies SnapshotFile;
+          })
+        );
+        for (const file of fetched) {
+          if (!file) {
+            truncated = true;
+            continue;
+          }
+          if (totalBytes + file.size > limits.maxTotalBytes) {
+            truncated = true;
+            continue;
+          }
+          totalBytes += file.size;
+          files.push(file);
         }
-        if (totalBytes + file.size > limits.maxTotalBytes) {
-          truncated = true;
-          continue;
-        }
-        totalBytes += file.size;
-        files.push(file);
       }
     }
     const domain_id = options.domain_id ?? "public";
