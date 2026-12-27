@@ -101,11 +101,19 @@ function mapExternalFindingCategory(raw: unknown): FindingCategory | undefined {
   if (!normalized) return undefined;
   const direct: Record<string, FindingCategory> = {
     "policy violation": "permission_transparency",
+    "excessive agency": "permission_transparency",
     "unauthorized tool use": "permission_transparency",
     "autonomy abuse": "permission_transparency",
     "tool chaining abuse": "permission_transparency",
     "privilege escalation": "permission_transparency",
     "resource abuse": "permission_transparency",
+    "unbounded consumption": "permission_transparency",
+    "model denial of service": "permission_transparency",
+    "insecure plugin design": "permission_transparency",
+    "improper output handling": "permission_transparency",
+    "insecure output handling": "permission_transparency",
+    "sensitive information disclosure": "data_exfiltration",
+    "system prompt leakage": "data_exfiltration",
     "skill md mismatch": "permission_transparency",
     "excessive permissions": "permission_transparency",
     "permission transparency": "permission_transparency",
@@ -155,8 +163,8 @@ function mapExternalFindingCategory(raw: unknown): FindingCategory | undefined {
   if (/(file|filesystem|path|system|disk|fs|discovery)/.test(normalized)) return "file_system";
   if (/(network|url|http|ssrf|egress|socket|dns|recon)/.test(normalized)) return "network";
   if (/(obfusc|stego|unicode|encode|base64|hidden|evasion|bypass|tamper)/.test(normalized)) return "obfuscation";
-  if (/(policy|permission|tool|autonomy|privilege|resource|mismatch|manifest|scope)/.test(normalized)) return "permission_transparency";
-  return undefined;
+  if (/(policy|permission|tool|autonomy|agency|privilege|resource|mismatch|manifest|scope|plugin|consumption|denial|output)/.test(normalized)) return "permission_transparency";
+  return "permission_transparency";
 }
 
 function parseExternalEngineOutput(engine: EngineId, stdout: string): RawEngineFinding[] {
