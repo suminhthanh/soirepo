@@ -274,4 +274,42 @@ describe("remaining phase boundaries", () => {
     expect(blobCalls.length).toBe(1);
     expect(blobCalls[0]).toContain("1".repeat(40));
   });
+
+  it("prioritizes SKILL.md and scripts deterministically when file count exceeds maxFiles", async () => {
+    const commit = "f".repeat(40);
+    const tree = [
+      { path: "SKILL.md", mode: "100644", type: "blob", sha: "a".repeat(40), size: 10 },
+      { path: "scripts/run.sh", mode: "100755", type: "blob", sha: "b".repeat(40), size: 10 },
+      ...Array.from({ length: 15 }, (_, idx) => ({
+        path: `docs/page-${String(idx).padStart(2, "0")}.md`,
+        mode: "100644",
+        type: "blob",
+        sha: `${String(idx).padStart(2, "0")}${"c".repeat(38)}`,
+        size: 10
+      }))
+    ];
+    const client = new GitHubSourceClient({
+      fetchImpl: async (input) => {
+        const url = String(input);
+        if (url.endsWith("/repos/acme/large-skill")) {
+          return new Response(JSON.stringify({ id: 100, full_name: "acme/large-skill", private: false, visibility: "public", default_branch: "main", license: { spdx_id: "MIT" } }), { status: 200 });
+        }
+        if (url.endsWith("/git/ref/heads/main")) return new Response(JSON.stringify({ object: { sha: commit } }), { status: 200 });
+        if (url.endsWith("/commits/main")) return new Response(JSON.stringify({ sha: commit }), { status: 200 });
+        if (url.includes(`/git/trees/${commit}?recursive=1`)) {
+          return new Response(JSON.stringify({ truncated: false, tree }), { status: 200 });
+        }
+        if (url.includes("/git/blobs/")) {
+          return new Response(JSON.stringify({ encoding: "base64", content: Buffer.from("# ok\n").toString("base64") }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ message: "missing" }), { status: 404 });
+      }
+    });
+    const parsed = parseGitHubSkillInput("https://github.com/acme/large-skill");
+    const { snapshot } = await client.fetchSkillSnapshot(parsed, { limits: { maxFiles: 5 } });
+    expect(snapshot.truncated).toBe(true);
+    expect(snapshot.files.length).toBe(5);
+    expect(snapshot.files[0]?.path).toBe("SKILL.md");
+    expect(snapshot.files[1]?.path).toBe("scripts/run.sh");
+  });
 });

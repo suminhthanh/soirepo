@@ -290,20 +290,28 @@ export interface SnapshotLimits {
 
 export const DEFAULT_SKILL_LIMITS: SnapshotLimits = {
   maxTotalBytes: 20 * 1024 * 1024, // 20 MiB
-  maxFiles: 900,
+  maxFiles: 400,
   maxFileBytes: 5 * 1024 * 1024, // 5 MiB
   maxDepth: 20
 };
 
 const IGNORED_STATIC_MEDIA_EXTS = new Set([
-  ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp", ".ico", ".tif", ".tiff",
+  ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp", ".ico", ".tif", ".tiff", ".psd", ".ai", ".eps",
   ".mp4", ".mov", ".webm", ".mkv", ".avi",
   ".mp3", ".wav", ".ogg", ".m4a", ".flac",
-  ".woff", ".woff2", ".ttf", ".otf", ".eot"
+  ".woff", ".woff2", ".ttf", ".otf", ".eot",
+  ".pdf", ".zip", ".tar", ".gz", ".tgz", ".7z", ".rar", ".map"
 ]);
 
 const IGNORED_SKILL_PATH_SEGMENTS = new Set([
-  ".git", "node_modules", "__pycache__", ".venv", "venv", ".DS_Store", "Thumbs.db"
+  ".git", "node_modules", "dist", "build", ".next", ".nuxt", ".astro", ".svelte-kit",
+  "out", "coverage", "__pycache__", ".venv", "venv", "vendor", ".cache", ".turbo",
+  ".idea", ".vscode", ".DS_Store", "Thumbs.db"
+]);
+
+const HIGH_PRIORITY_EXTS = new Set([
+  ".sh", ".bash", ".zsh", ".ps1", ".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx",
+  ".rb", ".go", ".rs", ".php", ".pl", ".lua", ".yaml", ".yml", ".toml", ".json"
 ]);
 
 function isIgnoredSkillTreeEntry(relPath: string): boolean {
@@ -311,6 +319,17 @@ function isIgnoredSkillTreeEntry(relPath: string): boolean {
   const dot = relPath.lastIndexOf(".");
   if (dot <= relPath.lastIndexOf("/")) return false;
   return IGNORED_STATIC_MEDIA_EXTS.has(relPath.slice(dot).toLowerCase());
+}
+
+function skillFilePriority(relPath: string): number {
+  const lower = relPath.toLowerCase();
+  if (lower === "skill.md" || lower.endsWith("/skill.md")) return 0;
+  if (/^(scripts|bin|hooks)\//.test(lower)) return 1;
+  const base = lower.slice(lower.lastIndexOf("/") + 1);
+  if (base === "dockerfile" || base === "makefile" || base === "package.json" || base === "pyproject.toml" || base === "requirements.txt") return 1;
+  const dot = lower.lastIndexOf(".");
+  if (dot > lower.lastIndexOf("/") && HIGH_PRIORITY_EXTS.has(lower.slice(dot))) return 2;
+  return 3;
 }
 
 export function computeScopeId(params: {
@@ -911,14 +930,17 @@ export class GitHubSourceClient {
     const files: SnapshotFile[] = [];
     const skipped_files: Array<{ path: string; reason: string }> = [];
     const seenPaths = new Set<string>();
-    const blobsToFetch: Array<{ normalizedRel: string; mode: string; sha: string }> = [];
-    let plannedBytes = 0;
+    const candidateBlobs: Array<{ normalizedRel: string; mode: string; sha: string; size?: number }> = [];
+    let truncated = false;
     for (const entry of entries) {
       const rel = prefix ? entry.path!.slice(prefix.length) : entry.path!;
       if (!rel || rel.endsWith("/") || entry.type === "tree") continue;
       const normalizedRel = normalizePosixPath(rel);
       if (isIgnoredSkillTreeEntry(normalizedRel)) continue;
-      if (normalizedRel.split("/").length > limits.maxDepth) throw new SourceError("MAX_DEPTH_EXCEEDED", `Directory depth exceeded limit of ${limits.maxDepth}`);
+      if (normalizedRel.split("/").length > limits.maxDepth) {
+        truncated = true;
+        continue;
+      }
       const seenKey = normalizedRel.toLowerCase();
       if (seenPaths.has(seenKey)) throw new SourceError("DUPLICATE_PATH_REJECTED", `Duplicate normalized path: ${normalizedRel}`);
       seenPaths.add(seenKey);
@@ -926,13 +948,35 @@ export class GitHubSourceClient {
         skipped_files.push({ path: rel, reason: entry.type === "commit" ? "submodule" : "symlink_or_special_file" });
         continue;
       }
-      if (blobsToFetch.length >= limits.maxFiles) throw new SourceError("MAX_FILES_EXCEEDED", `File count exceeded limit of ${limits.maxFiles}`);
-      if (entry.size !== undefined && entry.size > limits.maxFileBytes) throw new SourceError("MAX_FILE_SIZE_EXCEEDED", `File ${rel} exceeds ${limits.maxFileBytes} bytes`);
-      if (entry.size !== undefined) {
-        plannedBytes += entry.size;
-        if (plannedBytes > limits.maxTotalBytes) throw new SourceError("MAX_TOTAL_SIZE_EXCEEDED", `Snapshot exceeds ${limits.maxTotalBytes} bytes`);
+      if (entry.size !== undefined && entry.size > limits.maxFileBytes) {
+        if (normalizedRel.toLowerCase() === "skill.md") {
+          throw new SourceError("MAX_FILE_SIZE_EXCEEDED", `File ${rel} exceeds ${limits.maxFileBytes} bytes`);
+        }
+        truncated = true;
+        continue;
       }
-      blobsToFetch.push({ normalizedRel, mode: entry.mode ?? "100644", sha: entry.sha! });
+      candidateBlobs.push({ normalizedRel, mode: entry.mode ?? "100644", sha: entry.sha!, size: entry.size });
+    }
+    candidateBlobs.sort((a, b) => {
+      const pa = skillFilePriority(a.normalizedRel);
+      const pb = skillFilePriority(b.normalizedRel);
+      if (pa !== pb) return pa - pb;
+      return a.normalizedRel < b.normalizedRel ? -1 : a.normalizedRel > b.normalizedRel ? 1 : 0;
+    });
+    const blobsToFetch: Array<{ normalizedRel: string; mode: string; sha: string }> = [];
+    let plannedBytes = 0;
+    for (const item of candidateBlobs) {
+      if (blobsToFetch.length >= limits.maxFiles) {
+        truncated = true;
+        break;
+      }
+      const estSize = item.size ?? 0;
+      if (plannedBytes + estSize > limits.maxTotalBytes) {
+        truncated = true;
+        continue;
+      }
+      plannedBytes += estSize;
+      blobsToFetch.push({ normalizedRel: item.normalizedRel, mode: item.mode, sha: item.sha });
     }
     let totalBytes = 0;
     const ownerPart = safeGitHubPathPart(parsed.owner);
@@ -948,7 +992,7 @@ export class GitHubSourceClient {
           );
           if (blob.encoding !== "base64" || typeof blob.content !== "string") throw new SourceError("GITHUB_BLOB_INVALID", "GitHub blob was not returned as base64");
           const bytes = Buffer.from(blob.content.replace(/\s+/g, ""), "base64");
-          if (bytes.length > limits.maxFileBytes) throw new SourceError("MAX_FILE_SIZE_EXCEEDED", `File ${item.normalizedRel} exceeds ${limits.maxFileBytes} bytes`);
+          if (bytes.length > limits.maxFileBytes) return null;
           return {
             path: item.normalizedRel,
             mode: item.mode,
@@ -959,8 +1003,15 @@ export class GitHubSourceClient {
         })
       );
       for (const file of fetched) {
+        if (!file) {
+          truncated = true;
+          continue;
+        }
+        if (totalBytes + file.size > limits.maxTotalBytes) {
+          truncated = true;
+          continue;
+        }
         totalBytes += file.size;
-        if (totalBytes > limits.maxTotalBytes) throw new SourceError("MAX_TOTAL_SIZE_EXCEEDED", `Snapshot exceeds ${limits.maxTotalBytes} bytes`);
         files.push(file);
       }
     }
@@ -976,7 +1027,7 @@ export class GitHubSourceClient {
       license_spdx,
       files,
       total_bytes: totalBytes,
-      truncated: false,
+      truncated,
       skipped_files,
       missing_essential: findMissingReferencedScripts(files),
       scope_id: computeScopeId({ domain_id, provider: "github", repository_id: String(metadata.id), kind: "skill", path: normalizePosixPath(selectedScopePath) }),
