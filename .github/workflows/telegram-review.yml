@@ -50,7 +50,7 @@ jobs:
           fi
           echo "SCANNER_IMAGE_DIGEST=${IMAGE_ID}" >> "$GITHUB_ENV"
 
-          REVIEW_IMAGE="ghcr.io/suminhthanh/soirepo-review:latest"
+          REVIEW_IMAGE="ghcr.io/suminhthanh/soirepo-review@sha256:877da4c5e5099daca8f6863127d74b0a6252e9c172f42fac6070870263498359"
           docker pull "$REVIEW_IMAGE"
           REVIEW_ID="$(docker image inspect --format '{{.Id}}' "$REVIEW_IMAGE")"
           echo "REVIEWER_IMAGE_DIGEST=${REVIEW_ID}" >> "$GITHUB_ENV"
