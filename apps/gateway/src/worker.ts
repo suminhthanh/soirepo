@@ -170,16 +170,29 @@ async function triggerReviewWorkflow(env: WorkerEnv, workId?: string): Promise<b
   }
 }
 
-async function sendTelegramReply(env: WorkerEnv, chatId: number | string, text: string, threadId?: number): Promise<boolean> {
+async function sendTelegramReply(env: WorkerEnv, chatId: number | string, text: string, threadId?: number, replyMarkup?: Record<string, unknown>): Promise<boolean> {
   if (!env.TELEGRAM_BOT_TOKEN) return false;
   const payload: Record<string, unknown> = { chat_id: chatId, text, disable_web_page_preview: true };
   if (typeof threadId === "number") payload.message_thread_id = threadId;
+  if (replyMarkup) payload.reply_markup = replyMarkup;
   try {
     const response = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
     const body = await response.json().catch(() => null) as Record<string, unknown> | null;
     return response.ok && body?.ok !== false;
   } catch {
     return false;
+  }
+}
+async function answerTelegramCallback(env: WorkerEnv, callbackQueryId: string, text?: string): Promise<void> {
+  if (!env.TELEGRAM_BOT_TOKEN) return;
+  try {
+    await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ callback_query_id: callbackQueryId, ...(text ? { text } : {}) })
+    });
+  } catch {
+    // ignore callback ack errors
   }
 }
 function makeResponse(params: { http_status: number; outcome: "cache_hit" | "joined" | "reserved" | "denied"; request_id: string; work_id?: string; report_id?: string; reason?: string }): Record<string, unknown> { return { ...params }; }
@@ -255,6 +268,63 @@ async function admitResolvedTarget(env: WorkerEnv, params: { eventId: string; pa
 }
 
 async function handleTelegram(env: WorkerEnv, update: Record<string, unknown>, now: Date): Promise<Record<string, unknown>> {
+  const cb = update.callback_query as Record<string, unknown> | undefined;
+  if (cb && typeof cb === "object") {
+    const cbId = typeof cb.id === "string" ? cb.id : "";
+    const cbFrom = cb.from as Record<string, unknown> | undefined;
+    const cbMsg = cb.message as Record<string, unknown> | undefined;
+    const cbChat = cbMsg?.chat as Record<string, unknown> | undefined;
+    const cbData = typeof cb.data === "string" ? cb.data : "";
+    if (!cbFrom || typeof cbFrom.id !== "number" || cbFrom.is_bot === true || !cbChat || typeof cbChat.id !== "number") {
+      if (cbId) await answerTelegramCallback(env, cbId);
+      return { ok: true, ignored: "invalid_callback" };
+    }
+    const actor = actorKey(cbFrom.id, env.PSEUDONYM_HMAC_KEY!);
+    const threadId = typeof cbMsg?.message_thread_id === "number" ? cbMsg.message_thread_id : undefined;
+    const match = cbData.match(/^pick:(pl_[a-f0-9]{12}):(\d{1,2})$/);
+    if (!match) {
+      if (cbId) await answerTelegramCallback(env, cbId, "Lựa chọn không hợp lệ.");
+      return { ok: true, ignored: "unknown_callback_data" };
+    }
+    if (env.INTAKE_ENABLED !== "true") {
+      if (cbId) await answerTelegramCallback(env, cbId, "SoiRepo đang tạm dừng nhận review mới.");
+      return { ok: true, action: "intake_disabled" };
+    }
+    if (!(await hasConsent(env, actor))) {
+      if (cbId) await answerTelegramCallback(env, cbId, "Vui lòng gửi /consent trong DM trước.");
+      return { ok: true, action: "consent_required" };
+    }
+    const planId = match[1]!;
+    const idx = Number(match[2]!);
+    const plan = await env.DB.prepare("SELECT repository, commit_sha, selected_paths_json FROM multi_skill_plans WHERE domain_id = 'public' AND plan_id = ? AND actor_key = ? LIMIT 1").bind(planId, actor).first<{ repository: string; commit_sha: string; selected_paths_json: string }>();
+    if (!plan) {
+      if (cbId) await answerTelegramCallback(env, cbId, "Phiên chọn skill đã hết hạn, vui lòng gửi lại URL.");
+      return { ok: true, action: "plan_not_found" };
+    }
+    let paths: string[] = [];
+    try { paths = JSON.parse(plan.selected_paths_json) as string[]; } catch { paths = []; }
+    const chosenPath = paths[idx];
+    if (!chosenPath) {
+      if (cbId) await answerTelegramCallback(env, cbId, "Không tìm thấy skill đã chọn.");
+      return { ok: true, action: "choice_out_of_range" };
+    }
+    if (cbId) await answerTelegramCallback(env, cbId, `Đang tạo yêu cầu quét ${chosenPath}...`);
+    const chosenUrl = chosenPath === "."
+      ? `https://github.com/${plan.repository}/tree/${plan.commit_sha}`
+      : `https://github.com/${plan.repository}/tree/${plan.commit_sha}/${chosenPath}`;
+    let target: RuntimeGitHubTarget;
+    try {
+      target = await resolveGitHubSkillTarget(chosenUrl, { token: env.GITHUB_API_TOKEN });
+    } catch (error) {
+      await sendTelegramReply(env, cbChat.id, `Không thể xác định bản GitHub an toàn (${error instanceof Error ? error.message : "GITHUB_RESOLUTION_FAILED"}). Không trừ lượt.`, threadId);
+      return { ok: true, action: "target_resolution_failed" };
+    }
+    const eventId = `tg:${env.TELEGRAM_USERNAME ?? "bot"}:${String(update.update_id)}`;
+    const response = await admitResolvedTarget(env, { eventId, payloadHash: sha256Hex(JSON.stringify(update)), actor, target, focus: "summary", deliveryRef: "telegram", now, chatId: cbChat.id, messageId: typeof cbMsg?.message_id === "number" ? cbMsg.message_id : Number(update.update_id), ...(threadId === undefined ? {} : { threadId }) });
+    const base = env.PUBLIC_BASE_URL ?? "https://soirepo.zerobin.cc";
+    await sendTelegramReply(env, cbChat.id, response.outcome === "cache_hit" ? `Đã có báo cáo (${chosenPath}): ${base}/r/${String(response.report_id)}` : response.outcome === "reserved" ? `Đã nhận yêu cầu ${String(response.work_id)} (${chosenPath}). Theo dõi: ${base}/status/${String(response.request_id)}` : response.outcome === "joined" ? `Đã nối vào công việc ${String(response.work_id)} (${chosenPath}).` : `Yêu cầu chưa được nhận: ${String(response.reason ?? "unknown")}`, threadId);
+    return response;
+  }
   const msg = (update.message ?? update.edited_message) as Record<string, unknown> | undefined; if (!msg || typeof msg !== "object") return { ok: true, ignored: "no_message" };
   const from = msg.from as Record<string, unknown> | undefined; const chat = msg.chat as Record<string, unknown> | undefined;
   if (!from || typeof from.id !== "number" || from.is_bot === true || !chat || typeof chat.id !== "number" || chat.type === "channel" || msg.sender_chat) return { ok: true, ignored: "non_personal_sender" };
@@ -269,7 +339,21 @@ async function handleTelegram(env: WorkerEnv, update: Record<string, unknown>, n
   if (!rawUrl) { await sendTelegramReply(env, chat.id, "Chưa thấy URL GitHub công khai. Dùng /scan <url>.", threadId); return { ok: true, action: "url_required" }; }
   if (!(await hasConsent(env, actor))) { await sendTelegramReply(env, chat.id, `Vui lòng mở DM và gửi /consent trước khi quét: https://t.me/${env.TELEGRAM_USERNAME ?? "SoiRepoBot"}?start=consent`, threadId); return { ok: true, action: "consent_required" }; }
   let target: RuntimeGitHubTarget; try { target = await resolveGitHubSkillTarget(rawUrl, { token: env.GITHUB_API_TOKEN }); } catch (error) { await sendTelegramReply(env, chat.id, `Không thể xác định bản GitHub an toàn (${error instanceof Error ? error.message : "GITHUB_RESOLUTION_FAILED"}). Không trừ lượt.`, threadId); return { ok: true, action: "target_resolution_failed" }; }
-  if (target.choices?.length) { await sendTelegramReply(env, chat.id, `Repo có nhiều skill. Hãy gửi lại URL thư mục cụ thể: ${target.choices.slice(0, 20).join(", ")}`, threadId); return { ok: true, action: "scope_choice_required", choices: target.choices }; }
+  if (target.choices?.length) {
+    const choices = target.choices.slice(0, 20);
+    const planId = `pl_${crypto.randomBytes(6).toString("hex")}`;
+    const nowIso = now.toISOString();
+    await env.DB.prepare("INSERT INTO multi_skill_plans (plan_id, domain_id, actor_key, repository_id, repository, commit_sha, selected_paths_json, next_index, state, created_at, updated_at) VALUES (?, 'public', ?, ?, ?, ?, ?, 0, 'active', ?, ?)").bind(planId, actor, target.repository_id || "unknown", target.repository, target.commit_sha, JSON.stringify(choices), nowIso, nowIso).run();
+    const keyboard = choices.slice(0, 12).map((skillPath, idx) => ([{ text: `🔍 ${skillPath}`, callback_data: `pick:${planId}:${idx}` }]));
+    await sendTelegramReply(
+      env,
+      chat.id,
+      `Repo ${target.repository} có ${choices.length} skill. Bấm chọn skill bên dưới để quét ngay:`,
+      threadId,
+      { inline_keyboard: keyboard }
+    );
+    return { ok: true, action: "scope_choice_required", choices, plan_id: planId };
+  }
   const eventId = `tg:${env.TELEGRAM_USERNAME ?? "bot"}:${String(update.update_id)}`; const response = await admitResolvedTarget(env, { eventId, payloadHash: sha256Hex(JSON.stringify(update)), actor, target, focus: parsed.focus, deliveryRef: "telegram", now, chatId: chat.id, messageId: typeof msg.message_id === "number" ? msg.message_id : Number(update.update_id), ...(threadId === undefined ? {} : { threadId }) });
   const base = env.PUBLIC_BASE_URL ?? "https://soirepo.zerobin.cc"; await sendTelegramReply(env, chat.id, response.outcome === "cache_hit" ? `Đã có báo cáo: ${base}/r/${String(response.report_id)}` : response.outcome === "reserved" ? `Đã nhận yêu cầu ${String(response.work_id)}. Theo dõi: ${base}/status/${String(response.request_id)}` : response.outcome === "joined" ? `Đã nối vào công việc ${String(response.work_id)}.` : `Yêu cầu chưa được nhận: ${String(response.reason ?? "unknown")}`, threadId); return response;
 }
