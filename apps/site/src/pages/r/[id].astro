@@ -1,0 +1,115 @@
+---
+import { getTargetCommitOrDigest, getTargetDisplayLabel } from "@soirepo/contracts";
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { getScopeHistoryForSite, loadSiteSnapshot } from "../../data/snapshot";
+
+export function getStaticPaths() {
+  const snap = loadSiteSnapshot();
+  const paths: Array<{ params: { id: string }; props: { reportId: string } }> = [];
+  for (const reportId of snap.reports.keys()) {
+    paths.push({ params: { id: reportId }, props: { reportId } });
+  }
+  return paths;
+}
+
+const { reportId } = Astro.props;
+const snap = loadSiteSnapshot();
+const report = snap.reports.get(reportId)!;
+const ptr = snap.index.scopes.find((s) => s.report_id === reportId);
+const history = ptr ? getScopeHistoryForSite(ptr, snap.registryDir) : [];
+const targetLabel = getTargetDisplayLabel(report.target);
+const targetRef = getTargetCommitOrDigest(report.target);
+const networkFindings = report.findings.filter((f) => f.category === "network" || f.category === "data_exfiltration");
+const scopeId = report.target.scope_id ?? "unknown";
+const readmeEmbed = `[![SoiSkill](https://soirepo.dev/api/v1/badges/${scopeId}.svg)](https://soirepo.dev/r/${report.report_id})`;
+---
+<BaseLayout title={`Report ${report.report_id}`} suppressionVersion={snap.index.suppression_version}>
+  <header class="mb-6">
+    <h1 class="text-2xl font-bold mb-1">{targetLabel}</h1>
+    <p class="text-xs font-mono text-slate-500">
+      Report ID: {report.report_id} · Ref: {targetRef} · Policy: {report.policy} · Verdict: <strong>{report.verdict}</strong> · Score: {report.score === null ? "N/A" : `${report.score}/100`}
+    </p>
+  </header>
+
+  <nav class="flex flex-wrap gap-2 mb-6 text-xs font-medium" aria-label="Các mục báo cáo">
+    {["overview", "security", "permissions", "network", "ai-review", "license", "history", "compare", "video", "raw-json"].map((tab) => (
+      <a href={`#${tab}`} class="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">
+        {tab}
+      </a>
+    ))}
+  </nav>
+
+  <div class="space-y-6 text-sm">
+    <section id="overview" class="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <h2 class="font-semibold text-base mb-2">Overview</h2>
+      <p>{report.review.summary ?? "Báo cáo phân tích tĩnh có bằng chứng."}</p>
+      <p class="text-xs text-slate-500 mt-2">
+        Độ phủ: {report.coverage.checked}/{report.coverage.total} (bỏ qua: {report.coverage.skipped}, complete: {String(report.coverage.complete)})
+      </p>
+      <div class="mt-3">
+        <label class="text-xs font-semibold block mb-1" for="badge-md">Mã nhúng README (Badge)</label>
+        <input id="badge-md" readonly value={readmeEmbed} class="w-full font-mono text-xs rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1" />
+      </div>
+    </section>
+
+    <section id="security" class="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <h2 class="font-semibold text-base mb-2">Security ({report.findings.length} findings)</h2>
+      {report.findings.length === 0 ? (
+        <p class="text-slate-500">Không phát hiện tín hiệu tĩnh bất thường (không đồng nghĩa an toàn tuyệt đối).</p>
+      ) : (
+        <ul class="space-y-2">
+          {report.findings.map((f) => (
+            <li class="border-l-2 border-amber-500 pl-3">
+              <div class="font-mono text-xs">[{f.severity.toUpperCase()}/{f.category}] {f.rule_id} · {f.file}</div>
+              <div>{f.evidence_summary}</div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+
+    <section id="permissions" class="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <h2 class="font-semibold text-base mb-2">Permissions</h2>
+      <p>{(report.review.inferred_permissions ?? []).join(", ") || "Chưa ghi nhận quyền vượt phạm vi trong phân tích tĩnh."}</p>
+    </section>
+
+    <section id="network" class="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <h2 class="font-semibold text-base mb-2">Network ({networkFindings.length})</h2>
+      <p>{networkFindings.length === 0 ? "Không phát hiện kết nối mạng bất thường ở bước tĩnh; hành vi runtime chưa được kiểm chứng." : networkFindings.map((f) => f.evidence_summary).join(" | ")}</p>
+    </section>
+
+    <section id="ai-review" class="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <h2 class="font-semibold text-base mb-2">AI Review ({report.review.status})</h2>
+      <p>{report.review.explanation ?? report.review.summary ?? "Chưa có giải thích AI."}</p>
+    </section>
+
+    <section id="license" class="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <h2 class="font-semibold text-base mb-2">License</h2>
+      <p>SPDX: <code>{report.license.spdx}</code> · Redistribution allowed: <code>{String(report.license.redistribution_allowed)}</code></p>
+    </section>
+
+    <section id="history" class="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <h2 class="font-semibold text-base mb-2">History ({history.length})</h2>
+      <ul class="font-mono text-xs space-y-1">
+        {history.map((h) => (
+          <li>{h.created_at} · {h.commit.slice(0, 12)} · {h.verdict} · {h.report_id}</li>
+        ))}
+      </ul>
+    </section>
+
+    <section id="compare" class="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <h2 class="font-semibold text-base mb-2">Compare</h2>
+      <p class="text-slate-500">So sánh giữa hai commit qua lệnh CLI hoặc <code>/api/v1/targets/{scopeId}/history.json</code>.</p>
+    </section>
+
+    <section id="video" class="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <h2 class="font-semibold text-base mb-2">Video (tùy chọn, không autoplay)</h2>
+      <p class="text-slate-500">Chưa có video được xuất bản cho báo cáo này.</p>
+    </section>
+
+    <section id="raw-json" class="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <h2 class="font-semibold text-base mb-2">Raw JSON</h2>
+      <pre class="text-xs font-mono overflow-x-auto">{JSON.stringify(report, null, 2)}</pre>
+    </section>
+  </div>
+</BaseLayout>

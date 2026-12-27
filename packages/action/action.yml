@@ -1,0 +1,43 @@
+name: "SoiRepo Skill & Repo Check"
+description: "Offline, read-only static security & policy check for AI Agent Skills in pull requests. Does not upload source code by default."
+inputs:
+  path:
+    description: "Relative workspace path to the skill directory to inspect"
+    required: true
+    default: "."
+  policy:
+    description: "Policy identifier (default: skills-v1)"
+    required: false
+    default: "skills-v1"
+  minimum_score:
+    description: "Minimum passing score (0-100); empty disables score threshold"
+    required: false
+    default: ""
+  fail_on:
+    description: "Minimum verdict or severity that causes policy exit code 1 (e.g. REVIEW, HIGH_RISK, BLOCKED)"
+    required: false
+    default: "HIGH_RISK"
+  output_report:
+    description: "Optional workspace path to write the JSON report"
+    required: false
+    default: ""
+  output_sarif:
+    description: "Optional workspace path to write filtered SARIF 2.1.0 output"
+    required: false
+    default: ""
+  offline_fixture:
+    description: "Explicitly allow offline fixture engines when live scanner binaries are absent"
+    required: false
+    default: "false"
+outputs:
+  verdict:
+    description: "Evaluated verdict (LOW_RISK, CAUTION, REVIEW, HIGH_RISK, INCOMPLETE, BLOCKED)"
+  score:
+    description: "Evaluated numeric score or empty when null"
+  report_path:
+    description: "Path to written JSON report if requested"
+  sarif_path:
+    description: "Path to written filtered SARIF file if requested"
+runs:
+  using: "node20"
+  main: "dist/index.js"

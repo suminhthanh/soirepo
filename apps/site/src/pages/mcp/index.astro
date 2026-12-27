@@ -1,0 +1,25 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { loadSiteSnapshot } from "../../data/snapshot";
+
+const snap = loadSiteSnapshot();
+const mcps = snap.index.scopes.filter((s) => s.kind === "mcp" || s.kind === "plugin");
+---
+<BaseLayout title="MCP & Plugins" suppressionVersion={snap.index.suppression_version}>
+  <h1 class="text-2xl font-bold mb-2">MCP Servers &amp; Agent Plugins</h1>
+  <p class="text-sm text-slate-600 dark:text-slate-300 mb-4">
+    Chỉ phân tích khai báo tĩnh, không khởi chạy MCP server hay gọi công cụ nguồn. Khai báo động được đánh dấu <code>INCOMPLETE</code>.
+  </p>
+  {mcps.length === 0 ? (
+    <p class="text-sm text-slate-500">Chưa có báo cáo MCP hoặc Plugin nào trong snapshot hiện tại.</p>
+  ) : (
+    <ul class="space-y-2">
+      {mcps.map((m) => (
+        <li class="rounded border border-slate-200 dark:border-slate-800 p-3 flex justify-between text-sm">
+          <a href={`/r/${m.report_id}`} class="underline">{m.repository} ({m.path})</a>
+          <span class="font-mono text-xs">{m.verdict} · {m.commit.slice(0, 12)}</span>
+        </li>
+      ))}
+    </ul>
+  )}
+</BaseLayout>

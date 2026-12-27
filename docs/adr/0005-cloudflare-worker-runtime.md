@@ -1,0 +1,7 @@
+# ADR 0005 · Runtime staging
+
+Ngày 2026-12-27. Các phiên bản đối chiếu trên GitHub gồm [workers-sdk](https://github.com/cloudflare/workers-sdk/tree/acc1aba9c1f0515ade1b228ed4c7f6ad8480c539) Apache-2.0, [Drizzle](https://github.com/drizzle-team/drizzle-orm/tree/3bcb6a27ec1f4f1602aeeb0af2f5aec61010d72d) Apache-2.0 và [grammY](https://github.com/grammyjs/grammY/tree/f2b7d27ddc7039c7e2af51afea5fc121c53511be) MIT.
+
+Dùng prepared statements và D1 batch của Cloudflare cho giao dịch admission. Miniflare trong workers-sdk chạy batch trong một storage transaction và hỗ trợ test trên workerd. Drizzle hỗ trợ typed queries nhưng đường transaction tương tác có BEGIN/ROLLBACK không phù hợp D1. Nếu đổi ORM, giữ nguyên batch và test cạnh tranh. Dùng parser Telegram của workspace với Bot API qua fetch để chủ động lưu trước ACK và xử lý retry. grammY có adapter webhook và timeout, có thể thay lớp transport nếu duy trì được chính sách ACK và xóa. Khóa Miniflare và esbuild trong lockfile để tái hiện kiểm thử. So sánh lại với D1 staging trước khi chấp nhận.
+
+Tạo validator Ajv standalone từ đúng schema ở build time vì workerd cấm sinh mã động. Dùng chung hàm semantic và khóa phân tích giữa hai runtime. Không nạp SQLite Node vào Worker. Dùng hai CLI trực tiếp theo ADR 0002 và kiểm tra trạng thái cùng định dạng từng engine. Khi thiếu version, giá, quyền, dữ liệu quét hoặc usage, không tự suy ra thành công.

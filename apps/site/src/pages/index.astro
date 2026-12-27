@@ -1,0 +1,106 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { loadSiteSnapshot } from "../data/snapshot";
+
+const snap = loadSiteSnapshot();
+const cutoffDate = snap.index.generated_at.slice(0, 10);
+const recent = [...snap.index.scopes].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 8);
+const topRated = snap.index.scopes
+  .filter((s) => snap.index.recommended_scopes.includes(s.scope_id))
+  .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+  .slice(0, 6);
+const newRisks = snap.index.scopes
+  .filter((s) => s.verdict === "REVIEW" || s.verdict === "HIGH_RISK")
+  .slice(0, 6);
+---
+<BaseLayout title="Trang chủ" suppressionVersion={snap.index.suppression_version}>
+  <section class="mb-8 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+    <h1 class="text-2xl sm:text-3xl font-bold mb-2" data-i18n-vi="SoiRepo · Đánh giá tĩnh có bằng chứng" data-i18n-en="SoiRepo · Evidence-backed static review">
+      SoiRepo · Đánh giá tĩnh có bằng chứng
+    </h1>
+    <p class="text-slate-600 dark:text-slate-300 text-sm mb-4" data-i18n-vi="Đánh giá độc lập AI Agent Skills, Repository và MCP gắn với từng commit SHA cố định. Không chạy mã nguồn đích." data-i18n-en="Independent static review for AI Agent Skills, Repositories, and MCP servers pinned to exact commit SHAs. Source code is never executed.">
+      Đánh giá độc lập AI Agent Skills, Repository và MCP gắn với từng commit SHA cố định. Không chạy mã nguồn đích.
+    </p>
+    <div id="pagefind-search" class="mb-3" aria-label="Tìm kiếm toàn văn">
+      <label for="quick-search" class="sr-only">Tìm kiếm skill, repo hoặc MCP</label>
+      <input
+        id="quick-search"
+        type="search"
+        placeholder="Tìm theo tên repo, skill, license, verdict..."
+        class="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"
+      />
+    </div>
+    <p class="text-xs text-slate-500">
+      Ngày cắt số liệu (cutoff): <code>{cutoffDate}</code> · Cỡ mẫu latest: <strong>{snap.index.total_scopes}</strong> scope từ <strong>{snap.distinctRepositories}</strong> repository riêng biệt · Unknown/Incomplete không tính vào gợi ý cài đặt.
+    </p>
+  </section>
+
+  <section class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8" aria-label="Thống kê tổng quan">
+    <div class="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <div class="text-xs text-slate-500">Repo riêng biệt</div>
+      <div class="text-2xl font-bold">{snap.distinctRepositories}</div>
+    </div>
+    <div class="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <div class="text-xs text-slate-500">Skills</div>
+      <div class="text-2xl font-bold">{snap.byKind.skill ?? 0}</div>
+    </div>
+    <div class="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <div class="text-xs text-slate-500">Repos / MCP</div>
+      <div class="text-2xl font-bold">{(snap.byKind.repository ?? 0) + (snap.byKind.mcp ?? 0)}</div>
+    </div>
+    <div class="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <div class="text-xs text-slate-500">Queue đã sàng lọc</div>
+      <div class="text-2xl font-bold">{snap.queue.length}</div>
+    </div>
+  </section>
+
+  <div class="grid md:grid-cols-3 gap-6 mb-8">
+    <section class="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <h2 class="font-semibold text-base mb-3">Mới cập nhật gần đây</h2>
+      {recent.length === 0 ? (
+        <p class="text-sm text-slate-500">Chưa có báo cáo công khai nào trong snapshot hiện tại.</p>
+      ) : (
+        <ul class="space-y-2 text-sm">
+          {recent.map((s) => (
+            <li class="flex justify-between gap-2">
+              <a href={`/r/${s.report_id}`} class="underline truncate">{s.repository}/{s.path}</a>
+              <span class="font-mono text-xs">{s.verdict}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+
+    <section class="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <h2 class="font-semibold text-base mb-3">Đánh giá cao (đủ độ phủ)</h2>
+      {topRated.length === 0 ? (
+        <p class="text-sm text-slate-500">Chỉ hiển thị skill đã hiệu chỉnh, đủ độ phủ và không bị chặn/stale.</p>
+      ) : (
+        <ul class="space-y-2 text-sm">
+          {topRated.map((s) => (
+            <li class="flex justify-between gap-2">
+              <a href={`/r/${s.report_id}`} class="underline truncate">{s.repository}/{s.path}</a>
+              <span class="font-mono text-xs">{s.score ?? "N/A"}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+
+    <section class="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <h2 class="font-semibold text-base mb-3">Rủi ro mới phát hiện</h2>
+      {newRisks.length === 0 ? (
+        <p class="text-sm text-slate-500">Chưa ghi nhận cảnh báo REVIEW / HIGH_RISK mới.</p>
+      ) : (
+        <ul class="space-y-2 text-sm">
+          {newRisks.map((s) => (
+            <li class="flex justify-between gap-2">
+              <a href={`/r/${s.report_id}`} class="underline truncate">{s.repository}/{s.path}</a>
+              <span class="font-mono text-xs text-amber-700 dark:text-amber-400">{s.verdict}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  </div>
+</BaseLayout>

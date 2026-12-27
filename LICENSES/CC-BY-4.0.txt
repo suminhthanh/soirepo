@@ -1,0 +1,11 @@
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+SPDX-License-Identifier: CC-BY-4.0
+Canonical Legal Code: https://creativecommons.org/licenses/by/4.0/legalcode
+
+Summary of applicability in SoiRepo (see COPYRIGHT.md):
+- Applies ONLY to original project-authored documentation, human-edited report prose,
+  and original media scripts/templates where SoiRepo holds transferable rights.
+- Does NOT claim ownership over third-party source code, excerpts, trademarks,
+  third-party datasets, or non-copyrightable raw AI output.
+- Downstream recipients must give appropriate credit, provide a link to the license,
+  and indicate if changes were made.

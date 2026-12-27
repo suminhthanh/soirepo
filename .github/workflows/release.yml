@@ -1,0 +1,48 @@
+name: Registry Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_digest:
+        description: "Expected sha256 digest of release manifest"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: registry-release-publisher
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+      - name: Install and verify registry integrity and expected release digest
+        env:
+          EXPECTED_DIGEST: ${{ inputs.release_digest }}
+        run: |
+          if [[ ! "$EXPECTED_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "Invalid release_digest format; expected sha256:<64-hex>" >&2
+            exit 1
+          fi
+          pnpm install --frozen-lockfile && pnpm test:registry && pnpm test:routing
+          ACTUAL_DIGEST="$(pnpm exec tsx apps/cli/src/index.ts build-registry . --json | node -e 'const d = JSON.parse(require("node:fs").readFileSync(0,"utf8")); process.stdout.write(d.payload_digest ?? "");')"
+          if [[ "$ACTUAL_DIGEST" != "$EXPECTED_DIGEST" ]]; then
+            echo "Release digest mismatch: expected=$EXPECTED_DIGEST actual=$ACTUAL_DIGEST" >&2
+            exit 1
+          fi
+          echo "Verified release payload digest: $ACTUAL_DIGEST"

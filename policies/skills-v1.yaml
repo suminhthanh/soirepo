@@ -1,0 +1,54 @@
+version: "1.0"
+id: "skills-v1"
+kind: "skill"
+description: "SoiRepo deterministic static + AI evidence scoring policy v1 for AI Agent Skills."
+
+category_weights:
+  data_exfiltration: 20
+  credential_access: 15
+  prompt_injection: 15
+  command_execution: 15
+  supply_chain: 10
+  file_system: 10
+  network: 5
+  obfuscation: 5
+  permission_transparency: 5
+
+severity_multipliers:
+  info: 0.0
+  low: 0.15
+  medium: 0.4
+  high: 0.8
+  critical: 1.0
+
+verdict_bands:
+  - verdict: "LOW_RISK"
+    min_score: 90
+    max_score: 100
+  - verdict: "CAUTION"
+    min_score: 75
+    max_score: 89
+  - verdict: "REVIEW"
+    min_score: 50
+    max_score: 74
+  - verdict: "HIGH_RISK"
+    min_score: 0
+    max_score: 49
+
+overrides:
+  verified_high_min_verdict: "REVIEW"
+  verified_high_score_cap: 74
+  verified_critical_min_verdict: "HIGH_RISK"
+  verified_critical_score_cap: 49
+  contradiction_or_low_conf_severe_min_verdict: "REVIEW"
+  contradiction_or_low_conf_severe_score_cap: 74
+
+required_engines:
+  - "skillspector"
+  - "cisco"
+
+completeness:
+  require_all_engines_ok: true
+  require_zero_skipped_files: true
+  require_ai_review_valid: true
+  require_zero_missing_essential_artifacts: true

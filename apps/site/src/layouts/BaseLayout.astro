@@ -1,0 +1,100 @@
+---
+import "../styles/global.css";
+
+interface Props {
+  title: string;
+  description?: string;
+  suppressionVersion?: string;
+}
+
+const {
+  title,
+  description = "SoiRepo · Đánh giá tĩnh có bằng chứng cho AI Agent Skills, Repository và MCP theo đúng commit SHA.",
+  suppressionVersion = "sup-v1"
+} = Astro.props;
+---
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'"
+    />
+    <meta name="description" content={description} />
+    <title>{title} · SoiRepo</title>
+  </head>
+  <body class="min-h-screen flex flex-col">
+    <a
+      href="#main-content"
+      class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 bg-emerald-700 text-white px-3 py-1.5 rounded text-sm"
+    >
+      Chuyển tới nội dung chính
+    </a>
+    <header class="border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 backdrop-blur">
+      <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <a href="/" class="font-bold text-lg tracking-tight text-emerald-700 dark:text-emerald-400">
+          SoiRepo
+        </a>
+        <nav aria-label="Điều hướng chính" class="flex flex-wrap items-center gap-3 text-sm font-medium">
+          <a href="/skills" class="hover:text-emerald-600 dark:hover:text-emerald-400">SoiSkill</a>
+          <a href="/repos" class="hover:text-emerald-600 dark:hover:text-emerald-400">Repos</a>
+          <a href="/mcp" class="hover:text-emerald-600 dark:hover:text-emerald-400">MCP</a>
+          <a href="/shorts" class="hover:text-emerald-600 dark:hover:text-emerald-400">Shorts</a>
+          <a href="/queue" class="hover:text-emerald-600 dark:hover:text-emerald-400">Queue</a>
+          <a href="/stats" class="hover:text-emerald-600 dark:hover:text-emerald-400">Stats</a>
+          <a href="/methodology" class="hover:text-emerald-600 dark:hover:text-emerald-400">Methodology</a>
+          <a href="/policy/privacy" class="hover:text-emerald-600 dark:hover:text-emerald-400">Policy</a>
+        </nav>
+        <div class="flex items-center gap-2 text-xs">
+          <button
+            type="button"
+            id="lang-toggle"
+            class="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label="Chuyển ngôn ngữ VI/EN"
+          >
+            VI / EN
+          </button>
+          <span class="font-mono text-slate-500 dark:text-slate-400" title="Suppression snapshot version">
+            {suppressionVersion}
+          </span>
+        </div>
+      </div>
+    </header>
+
+    <main id="main-content" data-pagefind-body class="flex-1 max-w-6xl w-full mx-auto px-4 py-6">
+      <slot />
+    </main>
+
+    <footer class="border-t border-slate-200 dark:border-slate-800 py-6 text-xs text-slate-600 dark:text-slate-400">
+      <div class="max-w-6xl mx-auto px-4 flex flex-wrap justify-between gap-4">
+        <p>
+          <strong>Lưu ý:</strong> “Không phát hiện” khác với “không có”. Mọi kết luận chỉ phản ánh phân tích tĩnh tại đúng commit SHA đã khóa, không phải chứng nhận an toàn tuyệt đối.
+        </p>
+        <div class="flex flex-wrap gap-3">
+          <a href="/policy/disclaimer" class="underline">Disclaimer</a>
+          <a href="/policy/privacy" class="underline">Privacy</a>
+          <a href="/policy/terms" class="underline">Terms</a>
+          <a href="/policy/takedown" class="underline">Takedown</a>
+          <a href="/policy/appeals" class="underline">Appeals</a>
+          <a href="/policy/ai-disclosure" class="underline">AI Disclosure</a>
+        </div>
+      </div>
+    </footer>
+    <script is:inline>
+      (function () {
+        const btn = document.getElementById("lang-toggle");
+        if (!btn) return;
+        let lang = "vi";
+        btn.addEventListener("click", () => {
+          lang = lang === "vi" ? "en" : "vi";
+          document.documentElement.lang = lang;
+          document.querySelectorAll("[data-i18n-vi]").forEach((el) => {
+            el.textContent = lang === "vi" ? el.getAttribute("data-i18n-vi") : el.getAttribute("data-i18n-en");
+          });
+        });
+      })();
+    </script>
+  </body>
+</html>

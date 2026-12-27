@@ -1,0 +1,54 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { loadSiteSnapshot } from "../../data/snapshot";
+
+const snap = loadSiteSnapshot();
+const skills = snap.index.scopes.filter((s) => !s.kind || s.kind === "skill");
+---
+<BaseLayout title="SoiSkill · Danh mục Skills" suppressionVersion={snap.index.suppression_version}>
+  <h1 class="text-2xl font-bold mb-2">SoiSkill · AI Agent Skills</h1>
+  <p class="text-sm text-slate-600 dark:text-slate-300 mb-4">
+    “Không phát hiện” khác với “không có”. Chỉ nêu tương thích khi có bằng chứng tĩnh trong repository.
+  </p>
+
+  <form class="grid sm:grid-cols-4 gap-3 mb-6 text-sm" aria-label="Bộ lọc Skills">
+    <input id="filter-q" type="search" placeholder="Lọc theo repo / path..." class="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5" />
+    <select id="filter-verdict" class="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5">
+      <option value="">Tất cả mức rủi ro</option>
+      <option value="LOW_RISK">LOW_RISK</option>
+      <option value="CAUTION">CAUTION</option>
+      <option value="REVIEW">REVIEW</option>
+      <option value="HIGH_RISK">HIGH_RISK</option>
+      <option value="INCOMPLETE">INCOMPLETE</option>
+    </select>
+    <select id="filter-coverage" class="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5">
+      <option value="">Tất cả độ phủ</option>
+      <option value="complete">Đủ độ phủ</option>
+      <option value="incomplete">Thiếu độ phủ</option>
+    </select>
+    <a href="/api/v1/skills.json" class="inline-flex items-center justify-center rounded border border-slate-300 dark:border-slate-700 px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">
+      API JSON v1
+    </a>
+  </form>
+
+  {skills.length === 0 ? (
+    <div class="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 p-6 text-sm text-slate-500">
+      Chưa có skill công khai nào được xuất bản trong snapshot hiện tại.
+    </div>
+  ) : (
+    <div class="grid gap-3">
+      {skills.map((s) => (
+        <article class="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap justify-between items-center gap-3">
+          <div>
+            <a href={`/r/${s.report_id}`} class="font-semibold underline">{s.repository} · {s.path}</a>
+            <div class="text-xs text-slate-500 font-mono">SHA: {s.commit.slice(0, 12)} · Policy: {s.policy}</div>
+          </div>
+          <div class="flex items-center gap-2 text-xs font-mono">
+            <span class="px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-800">{s.verdict}</span>
+            <span>Score: {s.score === null ? "N/A" : `${s.score}/100`}</span>
+          </div>
+        </article>
+      ))}
+    </div>
+  )}
+</BaseLayout>

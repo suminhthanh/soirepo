@@ -1,0 +1,8 @@
+packages:
+  - "packages/*"
+  - "packages/profiles/*"
+  - "apps/*"
+  - "renderers/*"
+
+allowBuilds:
+  esbuild: true

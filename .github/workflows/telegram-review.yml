@@ -1,0 +1,67 @@
+name: Telegram Review Worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      work_id:
+        description: "Optional work ID that triggered this dispatch"
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: telegram-review-worker
+  cancel-in-progress: false
+
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+          cache: "pnpm"
+      - name: Install dependencies (frozen)
+        run: pnpm install --frozen-lockfile
+      - name: Pull scanner image from GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXPECTED_SCANNER_DIGEST: ${{ vars.SCANNER_IMAGE_DIGEST }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          IMAGE="ghcr.io/suminhthanh/soirepo-scan@sha256:86b46694eec8922c6eccf0a28753db1425c9f0511300dd2f549e7eacf6d4fc25"
+          docker pull "$IMAGE"
+          IMAGE_ID="$(docker image inspect --format '{{.Id}}' "$IMAGE")"
+          if [ -n "$EXPECTED_SCANNER_DIGEST" ] && [ "$IMAGE_ID" != "$EXPECTED_SCANNER_DIGEST" ]; then
+            echo "Scanner image digest mismatch: expected=$EXPECTED_SCANNER_DIGEST actual=$IMAGE_ID" >&2
+            exit 1
+          fi
+          echo "SCANNER_IMAGE_DIGEST=${IMAGE_ID}" >> "$GITHUB_ENV"
+      - name: Process queued Telegram review jobs
+        env:
+          GATEWAY_INTERNAL_BASE_URL: ${{ vars.GATEWAY_INTERNAL_BASE_URL || 'https://soirepo.zerobin.cc' }}
+          WORKER_AUTH_TOKEN: ${{ secrets.WORKER_AUTH_TOKEN }}
+          WORKER_ID: github-actions-worker
+          WORKER_ONE_SHOT: "true"
+          WORKER_MAX_JOBS: "5"
+          GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AI_REVIEWER: ${{ vars.AI_REVIEWER || 'openai_responses' }}
+          AI_GATEWAY_BASE_URL: ${{ vars.AI_GATEWAY_BASE_URL || 'https://api.zerobin.cc/v1' }}
+          AI_MODEL: ${{ vars.AI_MODEL || 'gpt-6-luna' }}
+          AI_API_KEY: ${{ secrets.AI_API_KEY }}
+          AI_INPUT_MICROUSD_PER_1K: ${{ vars.AI_INPUT_MICROUSD_PER_1K || '100' }}
+          AI_OUTPUT_MICROUSD_PER_1K: ${{ vars.AI_OUTPUT_MICROUSD_PER_1K || '500' }}
+          DAILY_AI_BUDGET_USD: ${{ vars.DAILY_AI_BUDGET_USD || '0' }}
+        run: pnpm worker:run

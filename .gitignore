@@ -1,0 +1,33 @@
+# Dependencies & build
+node_modules/
+dist/
+apps/site/dist/
+*.tsbuildinfo
+
+# Local environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Untrusted downloaded sources, scratch, logs, raw scan artifacts, videos
+tmp/
+.tmp/
+scratch/
+var/
+logs/
+*.log
+*.mp4
+*.mkv
+*.mov
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+.wrangler/
+
+# Local tooling
+.codegraph/
+.DS_Store

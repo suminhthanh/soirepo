@@ -1,0 +1,82 @@
+name: Registry Batch Validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      batch_manifest_id:
+        description: "Trusted manifest ID already committed on main"
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      has_work: ${{ steps.plan.outputs.has_work }}
+      parallel: ${{ steps.plan.outputs.parallel }}
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - name: Checkout protected main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare bounded shard matrix (max 24 items, parallel 4)
+        id: plan
+        env:
+          BATCH_ID: ${{ inputs.batch_manifest_id }}
+        run: |
+          if [[ ! "$BATCH_ID" =~ ^[a-zA-Z0-9_-]{2,64}$ ]]; then
+            echo "Invalid batch_manifest_id" >&2
+            exit 1
+          fi
+          MANIFEST_PATH="manifests/${BATCH_ID}.json"
+          if [ ! -f "$MANIFEST_PATH" ]; then
+            {
+              echo "has_work=false"
+              echo "parallel=4"
+              echo 'shards=[]'
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          MANIFEST_PATH="$MANIFEST_PATH" node <<'NODE_EOF'
+            const fs = require("node:fs");
+            const data = JSON.parse(fs.readFileSync(process.env.MANIFEST_PATH, "utf8"));
+            const items = Array.isArray(data.shards) ? data.shards.slice(0, 24) : [];
+            const valid = items.filter((s) => s && typeof s.id === "string" && /^[a-zA-Z0-9_-]{2,64}$/.test(s.id));
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `has_work=${valid.length > 0}\nparallel=4\nshards=${JSON.stringify(valid)}\n`);
+          NODE_EOF
+
+  validate:
+    needs: prepare
+    if: ${{ needs.prepare.outputs.has_work == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include: ${{ fromJSON(needs.prepare.outputs.shards) }}
+    steps:
+      - name: Checkout trusted ref
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Validate approved shard
+        env:
+          SHARD_ID: ${{ matrix.id }}
+        run: pnpm exec tsx apps/cli/src/index.ts validate-shard --id "$SHARD_ID"

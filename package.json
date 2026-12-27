@@ -1,0 +1,54 @@
+{
+  "name": "soirepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SoiRepo — Community registry and evidence-backed static + AI review for AI Agent Skills",
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -b",
+    "test:contracts": "vitest run tests/contracts",
+    "test:skills": "vitest run tests/skills",
+    "test:policy": "vitest run tests/policy",
+    "test:providers": "vitest run tests/providers",
+    "test:d1": "vitest run tests/d1",
+    "test:queue": "vitest run tests/queue",
+    "test:telegram": "vitest run tests/telegram",
+    "test:registry": "vitest run tests/registry",
+    "test:actions": "vitest run tests/actions",
+    "test:routing": "vitest run tests/routing",
+    "test:e2e": "vitest run tests/e2e",
+    "test:profiles": "vitest run tests/profiles",
+    "test:watch": "vitest run tests/watch",
+    "test:integrations": "vitest run tests/integrations",
+    "test:tenants": "vitest run tests/tenants",
+    "test:video": "vitest run tests/video",
+    "test:storage": "vitest run tests/storage",
+    "test:daily": "vitest run tests/daily",
+    "test:all": "vitest run",
+    "build:site": "tsx apps/site/src/build.ts",
+    "demo:skill": "tsx apps/cli/src/index.ts review tests/fixtures/skills/docs-only --fixture --format markdown",
+    "smoke:engines": "tsx apps/cli/src/smoke-engines.ts",
+    "smoke:render": "tsx apps/media-worker/src/smoke-render.ts",
+    "smoke:publication": "tsx apps/media-worker/src/smoke-publication.ts",
+    "worker:run": "tsx apps/worker/src/cli.ts",
+    "bootstrap:local": "pnpm install --frozen-lockfile || pnpm install",
+    "verify:plan": "pnpm typecheck && pnpm test:all && pnpm build:site"
+  },
+  "dependencies": {
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
+    "yaml": "^2.7.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.4",
+    "tsx": "^4.19.3",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.7"
+  }
+}

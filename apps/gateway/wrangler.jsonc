@@ -1,0 +1,91 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "soirepo-gateway",
+  "main": "src/worker.ts",
+  "compatibility_date": "2025-12-01",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": true,
+  "observability": {
+    "enabled": false
+  },
+  "vars": {
+    "APP_ENV": "staging",
+    "PUBLIC_REPOSITORY": "suminhthanh/soirepo",
+    "PUBLIC_BASE_URL": "https://soirepo.zerobin.cc",
+    "AI_REVIEWER": "openai_responses",
+    "AI_GATEWAY_BASE_URL": "https://api.zerobin.cc/v1",
+    "AI_MODEL": "gpt-6-luna",
+    "DAILY_AI_BUDGET_USD": "0",
+    "DAILY_REVIEW_LIMIT": "3",
+    "DAILY_VIDEO_LIMIT": "1",
+    "TELEGRAM_USERNAME": "SoiRepoBot",
+    "VIDEO_ENABLED": "false",
+    "VIDEO_STORAGE": "r2",
+    "DAILY_ENABLED": "false",
+    "PRIVATE_SCAN_ENABLED": "false",
+    "PUBLICATION_ENABLED": "false",
+    "AI_INPUT_MICROUSD_PER_1K": "100",
+    "AI_CACHED_INPUT_MICROUSD_PER_1K": "10",
+    "AI_CACHE_WRITE_MICROUSD_PER_1K": "125",
+    "AI_OUTPUT_MICROUSD_PER_1K": "500",
+    "SCANNER_IMAGE_DIGEST": "sha256:1dabac9d7a72d40add7666b96090ca04f3466ea7a33e6b8bda69e22f52ee7f96",
+    "WORKER_ID": "github-actions-worker",
+    "WORKER_ID_ALLOWLIST": "github-actions-worker,external-worker",
+    "INTAKE_ENABLED": "true"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "soirepo-db",
+      "database_id": "79ade30c-69d8-4f82-a9b6-29c7ff224c23",
+      "migrations_dir": "../../infra/d1/migrations"
+    }
+  ],
+  "queues": {
+    "producers": [
+      {
+        "binding": "WORK_QUEUE",
+        "queue": "soirepo-work-queue"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "soirepo-work-queue",
+        "max_batch_size": 10,
+        "max_retries": 2,
+        "dead_letter_queue": "soirepo-work-dlq"
+      }
+    ]
+  },
+  "r2_buckets": [
+    {
+      "binding": "MEDIA_BUCKET",
+      "bucket_name": "soirepo-media"
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "*/5 * * * *"
+    ]
+  },
+  "routes": [
+    {
+      "pattern": "soirepo.zerobin.cc/hooks/*",
+      "zone_name": "zerobin.cc"
+    },
+    {
+      "pattern": "soirepo.zerobin.cc/internal/*",
+      "zone_name": "zerobin.cc"
+    },
+    {
+      "pattern": "soirepo.zerobin.cc/status/*",
+      "zone_name": "zerobin.cc"
+    },
+    {
+      "pattern": "soirepo.zerobin.cc/r/*",
+      "zone_name": "zerobin.cc"
+    }
+  ]
+}

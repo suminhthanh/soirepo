@@ -1,0 +1,9 @@
+{
+  "name": "@soirepo/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "soirepo": "./src/index.ts"
+  }
+}

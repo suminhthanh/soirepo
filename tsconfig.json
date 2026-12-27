@@ -1,0 +1,60 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2023", "DOM"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "exactOptionalPropertyTypes": false,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "declaration": true,
+    "sourceMap": true,
+    "rootDir": ".",
+    "baseUrl": ".",
+    "paths": {
+      "@soirepo/contracts": ["packages/contracts/src/index.ts"],
+      "@soirepo/rights": ["packages/rights/src/index.ts"],
+      "@soirepo/source": ["packages/source/src/index.ts"],
+      "@soirepo/scanners": ["packages/scanners/src/index.ts"],
+      "@soirepo/policy": ["packages/policy/src/index.ts"],
+      "@soirepo/review": ["packages/review/src/index.ts"],
+      "@soirepo/reports": ["packages/reports/src/index.ts"],
+      "@soirepo/intake": ["packages/intake/src/index.ts"],
+      "@soirepo/notifications": ["packages/notifications/src/index.ts"],
+      "@soirepo/registry": ["packages/registry/src/index.ts"],
+      "@soirepo/execution": ["packages/execution/src/index.ts"],
+      "@soirepo/profile-repository": ["packages/profiles/repository/src/index.ts"],
+      "@soirepo/profile-mcp": ["packages/profiles/mcp/src/index.ts"],
+      "@soirepo/watch": ["packages/watch/src/index.ts"],
+      "@soirepo/action": ["packages/action/src/index.ts"],
+      "@soirepo/sdk": ["packages/sdk/src/index.ts"],
+      "@soirepo/tenants": ["packages/tenants/src/index.ts"],
+      "@soirepo/mcp-server": ["apps/mcp/src/index.ts"],
+      "@soirepo/video": ["packages/video/src/index.ts"],
+      "@soirepo/storage": ["packages/storage/src/index.ts"],
+      "@soirepo/daily": ["packages/daily/src/index.ts"],
+      "@soirepo/renderer-lumreels": ["renderers/lumreels/src/index.ts"],
+      "@soirepo/renderer-explainer": ["renderers/explainer-video/src/index.ts"],
+      "@soirepo/media-worker": ["apps/media-worker/src/index.ts"],
+      "@soirepo/worker": ["apps/worker/src/index.ts"]
+    }
+  },
+  "include": [
+    "packages/*/src/**/*.ts",
+    "packages/profiles/*/src/**/*.ts",
+    "apps/*/src/**/*.ts",
+    "renderers/*/src/**/*.ts",
+    "tests/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "apps/site/dist",
+    "tmp"
+  ]
+}

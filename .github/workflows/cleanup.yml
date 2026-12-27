@@ -1,0 +1,55 @@
+name: Artifact Cleanup
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_id:
+        description: "Verified intermediate artifact ID to remove"
+        required: true
+        type: string
+      release_digest:
+        description: "Verified release payload sha256 digest read back from published manifest"
+        required: true
+        type: string
+      confirm_delete:
+        description: "Set true to execute scoped deletion after digest verification"
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Validate artifact ID, release digest, and execute scoped deletion only when confirmed
+        env:
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+          RELEASE_DIGEST: ${{ inputs.release_digest }}
+          CONFIRM_DELETE: ${{ inputs.confirm_delete }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [[ ! "$ARTIFACT_ID" =~ ^[0-9]{1,20}$ ]]; then
+            echo "Invalid numeric artifact_id" >&2
+            exit 1
+          fi
+          if [[ ! "$RELEASE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "Invalid release_digest format; expected sha256:<64-hex>" >&2
+            exit 1
+          fi
+          if [[ "$CONFIRM_DELETE" != "true" ]]; then
+            echo "Dry-run validated for artifact_id=$ARTIFACT_ID digest=$RELEASE_DIGEST"
+            exit 0
+          fi
+          NAME="$(gh api "repos/${REPO}/actions/artifacts/${ARTIFACT_ID}" --jq '.name')"
+          if [[ "$NAME" != soirepo-intermediate-* ]]; then
+            echo "Refusing to delete artifact outside soirepo-intermediate-* namespace: $NAME" >&2
+            exit 1
+          fi
+          gh api -X DELETE "repos/${REPO}/actions/artifacts/${ARTIFACT_ID}"
+          echo "Deleted verified intermediate artifact_id=$ARTIFACT_ID ($NAME)"

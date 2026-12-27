@@ -1,0 +1,7 @@
+# Require owner review for workflows, policies, security, rights, and infra
+/.github/workflows/ @suminhthanh
+/policies/ @suminhthanh
+/packages/policy/ @suminhthanh
+/packages/rights/ @suminhthanh
+/packages/execution/ @suminhthanh
+/infra/ @suminhthanh

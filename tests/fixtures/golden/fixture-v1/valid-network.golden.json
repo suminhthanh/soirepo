@@ -1,0 +1,81 @@
+{
+  "schema_version": "1.0",
+  "report_id": "r_fixture_02473264b96843bf",
+  "fixture": true,
+  "target": {
+    "type": "skill",
+    "repository_id": "0",
+    "repository": "local/fixture",
+    "commit": "0000000000000000000000000000000000000000",
+    "path": "valid-network",
+    "scope_id": "2e7af3a8091e0d607df1bc7e11fc45fc"
+  },
+  "created_at": "2026-12-27T00:00:00.000Z",
+  "policy": "skills-v1",
+  "policy_version": "1.0",
+  "analysis_key": "e2a553402fd8c6b9db86f05ce87153ed57fc9ad1aa78153b229a2155121f2d9a",
+  "snapshot_hash": "5100e0bbed3cf36fa0baacad85c3620e56af748c86eba41e8bd5f9e7aebef13e",
+  "evidence_hash": "09fda4583748b5ddf479d2d0a2db9258e6611e6b0bb0838a71d6f8aaeeb360a6",
+  "coverage": {
+    "total": 1,
+    "checked": 1,
+    "skipped": 0,
+    "complete": true
+  },
+  "engines": [
+    {
+      "id": "skillspector",
+      "version": "fixture",
+      "ruleset": "soirepo-fixture-v1",
+      "digest": "sha256:1f68ea7c31fe65d4dcca53009148adc4146c317153d9e87735b5a677fd7a662e",
+      "status": "ok",
+      "files_considered": 1,
+      "files_checked": 1,
+      "files_skipped": 0,
+      "issue_count": 0
+    },
+    {
+      "id": "cisco",
+      "version": "fixture",
+      "ruleset": "soirepo-fixture-v1",
+      "digest": "sha256:4fc0acf1f6d37651792bb05f2b543a923fc35cb4367dbb5f410c540fe11c59c3",
+      "status": "ok",
+      "files_considered": 1,
+      "files_checked": 1,
+      "files_skipped": 0,
+      "issue_count": 0
+    }
+  ],
+  "review": {
+    "status": "ok",
+    "locale": "vi",
+    "model_revision": "fixture-reviewer-v1",
+    "summary": "Tại commit 00000000, không ghi nhận phát hiện tĩnh bất thường trong 1 tệp đã kiểm tra.",
+    "capabilities": [
+      "Phạm vi gồm 1 tệp tĩnh tại valid-network."
+    ],
+    "inferred_permissions": [],
+    "explanation": "Đánh giá chỉ dựa trên bằng chứng tĩnh đã lọc; không thực thi mã nguồn và không kiểm chứng hành vi runtime.",
+    "evidence_ids": [
+      "ev_meta_scope",
+      "ev_cov_summary"
+    ],
+    "limitations": [
+      "Phân tích tĩnh không bảo đảm phần mềm an toàn tuyệt đối và chưa kiểm chứng kết nối thực tế."
+    ],
+    "recommendations": [
+      "Kiểm tra lại giấy phép và phiên bản commit khi sử dụng."
+    ],
+    "uncertainty": [
+      "Hành vi động khi chạy trong môi trường thật chưa được xác minh."
+    ]
+  },
+  "findings": [],
+  "score": 100,
+  "verdict": "LOW_RISK",
+  "limitations": [],
+  "license": {
+    "spdx": "NOASSERTION",
+    "redistribution_allowed": false
+  }
+}

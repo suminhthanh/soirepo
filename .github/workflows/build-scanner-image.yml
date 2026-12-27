@@ -1,0 +1,38 @@
+name: Build Scanner Image
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "containers/scan/Dockerfile"
+      - ".github/workflows/build-scanner-image.yml"
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Build and push scanner image
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}-scan"
+          docker build -f containers/scan/Dockerfile -t "${IMAGE}:latest" -t "${IMAGE}:${GITHUB_SHA}" .
+          docker push "${IMAGE}:latest"
+          docker push "${IMAGE}:${GITHUB_SHA}"
+          IMAGE_ID="$(docker image inspect --format '{{.Id}}' "${IMAGE}:latest")"
+          REPO_DIGEST="$(docker image inspect --format '{{index .RepoDigests 0}}' "${IMAGE}:latest")"
+          echo "SCANNER_IMAGE_ID=${IMAGE_ID}"
+          echo "SCANNER_REPO_DIGEST=${REPO_DIGEST}"

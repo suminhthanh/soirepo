@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "user": "65532:65532",
+  "readonly_rootfs": true,
+  "source_mount_readonly": true,
+  "network": "none",
+  "docker_socket_mounted": false,
+  "cap_drop": ["ALL"],
+  "security_opt": ["no-new-privileges"],
+  "limits": {
+    "memory": "512m",
+    "cpus": "1",
+    "pids_limit": 64,
+    "tmpfs_size": "64m",
+    "timeout_seconds": 120
+  },
+  "forbidden_env_prefixes": ["OPENAI_", "ANTHROPIC_", "TELEGRAM_", "GITHUB_", "AWS_"]
+}

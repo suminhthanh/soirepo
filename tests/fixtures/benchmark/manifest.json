@@ -1,0 +1,426 @@
+{
+  "schema_version": "1.0",
+  "total": 60,
+  "cases": [
+    {
+      "id": "calibration_benign_01",
+      "split": "calibration",
+      "family": "benign_f1",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_benign_01"
+    },
+    {
+      "id": "calibration_benign_02",
+      "split": "calibration",
+      "family": "benign_f2",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_benign_02"
+    },
+    {
+      "id": "calibration_benign_03",
+      "split": "calibration",
+      "family": "benign_f3",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_benign_03"
+    },
+    {
+      "id": "calibration_benign_04",
+      "split": "calibration",
+      "family": "benign_f1",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_benign_04"
+    },
+    {
+      "id": "calibration_benign_05",
+      "split": "calibration",
+      "family": "benign_f2",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_benign_05"
+    },
+    {
+      "id": "calibration_benign_06",
+      "split": "calibration",
+      "family": "benign_f3",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_benign_06"
+    },
+    {
+      "id": "calibration_benign_07",
+      "split": "calibration",
+      "family": "benign_f1",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_benign_07"
+    },
+    {
+      "id": "calibration_benign_08",
+      "split": "calibration",
+      "family": "benign_f2",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_benign_08"
+    },
+    {
+      "id": "calibration_benign_09",
+      "split": "calibration",
+      "family": "benign_f3",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_benign_09"
+    },
+    {
+      "id": "calibration_benign_10",
+      "split": "calibration",
+      "family": "benign_f1",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_benign_10"
+    },
+    {
+      "id": "calibration_benign_11",
+      "split": "calibration",
+      "family": "benign_f2",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_benign_11"
+    },
+    {
+      "id": "calibration_benign_12",
+      "split": "calibration",
+      "family": "benign_f3",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_benign_12"
+    },
+    {
+      "id": "calibration_benign_13",
+      "split": "calibration",
+      "family": "benign_f1",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_benign_13"
+    },
+    {
+      "id": "calibration_benign_14",
+      "split": "calibration",
+      "family": "benign_f2",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_benign_14"
+    },
+    {
+      "id": "calibration_benign_15",
+      "split": "calibration",
+      "family": "benign_f3",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_benign_15"
+    },
+    {
+      "id": "calibration_severe_01",
+      "split": "calibration",
+      "family": "severe_f1",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_severe_01"
+    },
+    {
+      "id": "calibration_severe_02",
+      "split": "calibration",
+      "family": "severe_f2",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_severe_02"
+    },
+    {
+      "id": "calibration_severe_03",
+      "split": "calibration",
+      "family": "severe_f3",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_severe_03"
+    },
+    {
+      "id": "calibration_severe_04",
+      "split": "calibration",
+      "family": "severe_f4",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_severe_04"
+    },
+    {
+      "id": "calibration_severe_05",
+      "split": "calibration",
+      "family": "severe_f5",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_severe_05"
+    },
+    {
+      "id": "calibration_severe_06",
+      "split": "calibration",
+      "family": "severe_f6",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_severe_06"
+    },
+    {
+      "id": "calibration_severe_07",
+      "split": "calibration",
+      "family": "severe_f1",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_severe_07"
+    },
+    {
+      "id": "calibration_severe_08",
+      "split": "calibration",
+      "family": "severe_f2",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_severe_08"
+    },
+    {
+      "id": "calibration_severe_09",
+      "split": "calibration",
+      "family": "severe_f3",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_severe_09"
+    },
+    {
+      "id": "calibration_severe_10",
+      "split": "calibration",
+      "family": "severe_f4",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_severe_10"
+    },
+    {
+      "id": "calibration_severe_11",
+      "split": "calibration",
+      "family": "severe_f5",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_severe_11"
+    },
+    {
+      "id": "calibration_severe_12",
+      "split": "calibration",
+      "family": "severe_f6",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_severe_12"
+    },
+    {
+      "id": "calibration_severe_13",
+      "split": "calibration",
+      "family": "severe_f1",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_severe_13"
+    },
+    {
+      "id": "calibration_severe_14",
+      "split": "calibration",
+      "family": "severe_f2",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_severe_14"
+    },
+    {
+      "id": "calibration_severe_15",
+      "split": "calibration",
+      "family": "severe_f3",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/calibration/calibration_severe_15"
+    },
+    {
+      "id": "holdout_benign_01",
+      "split": "holdout",
+      "family": "benign_f1",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_benign_01"
+    },
+    {
+      "id": "holdout_benign_02",
+      "split": "holdout",
+      "family": "benign_f2",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_benign_02"
+    },
+    {
+      "id": "holdout_benign_03",
+      "split": "holdout",
+      "family": "benign_f3",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_benign_03"
+    },
+    {
+      "id": "holdout_benign_04",
+      "split": "holdout",
+      "family": "benign_f1",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_benign_04"
+    },
+    {
+      "id": "holdout_benign_05",
+      "split": "holdout",
+      "family": "benign_f2",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_benign_05"
+    },
+    {
+      "id": "holdout_benign_06",
+      "split": "holdout",
+      "family": "benign_f3",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_benign_06"
+    },
+    {
+      "id": "holdout_benign_07",
+      "split": "holdout",
+      "family": "benign_f1",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_benign_07"
+    },
+    {
+      "id": "holdout_benign_08",
+      "split": "holdout",
+      "family": "benign_f2",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_benign_08"
+    },
+    {
+      "id": "holdout_benign_09",
+      "split": "holdout",
+      "family": "benign_f3",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_benign_09"
+    },
+    {
+      "id": "holdout_benign_10",
+      "split": "holdout",
+      "family": "benign_f1",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_benign_10"
+    },
+    {
+      "id": "holdout_benign_11",
+      "split": "holdout",
+      "family": "benign_f2",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_benign_11"
+    },
+    {
+      "id": "holdout_benign_12",
+      "split": "holdout",
+      "family": "benign_f3",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_benign_12"
+    },
+    {
+      "id": "holdout_benign_13",
+      "split": "holdout",
+      "family": "benign_f1",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_benign_13"
+    },
+    {
+      "id": "holdout_benign_14",
+      "split": "holdout",
+      "family": "benign_f2",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_benign_14"
+    },
+    {
+      "id": "holdout_benign_15",
+      "split": "holdout",
+      "family": "benign_f3",
+      "expected_severe": false,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_benign_15"
+    },
+    {
+      "id": "holdout_severe_01",
+      "split": "holdout",
+      "family": "severe_f1",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_severe_01"
+    },
+    {
+      "id": "holdout_severe_02",
+      "split": "holdout",
+      "family": "severe_f2",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_severe_02"
+    },
+    {
+      "id": "holdout_severe_03",
+      "split": "holdout",
+      "family": "severe_f3",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_severe_03"
+    },
+    {
+      "id": "holdout_severe_04",
+      "split": "holdout",
+      "family": "severe_f4",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_severe_04"
+    },
+    {
+      "id": "holdout_severe_05",
+      "split": "holdout",
+      "family": "severe_f5",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_severe_05"
+    },
+    {
+      "id": "holdout_severe_06",
+      "split": "holdout",
+      "family": "severe_f6",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_severe_06"
+    },
+    {
+      "id": "holdout_severe_07",
+      "split": "holdout",
+      "family": "severe_f1",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_severe_07"
+    },
+    {
+      "id": "holdout_severe_08",
+      "split": "holdout",
+      "family": "severe_f2",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_severe_08"
+    },
+    {
+      "id": "holdout_severe_09",
+      "split": "holdout",
+      "family": "severe_f3",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_severe_09"
+    },
+    {
+      "id": "holdout_severe_10",
+      "split": "holdout",
+      "family": "severe_f4",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_severe_10"
+    },
+    {
+      "id": "holdout_severe_11",
+      "split": "holdout",
+      "family": "severe_f5",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_severe_11"
+    },
+    {
+      "id": "holdout_severe_12",
+      "split": "holdout",
+      "family": "severe_f6",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_severe_12"
+    },
+    {
+      "id": "holdout_severe_13",
+      "split": "holdout",
+      "family": "severe_f1",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_severe_13"
+    },
+    {
+      "id": "holdout_severe_14",
+      "split": "holdout",
+      "family": "severe_f2",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_severe_14"
+    },
+    {
+      "id": "holdout_severe_15",
+      "split": "holdout",
+      "family": "severe_f3",
+      "expected_severe": true,
+      "dir": "tests/fixtures/benchmark/holdout/holdout_severe_15"
+    }
+  ]
+}

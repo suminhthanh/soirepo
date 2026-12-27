@@ -1,0 +1,109 @@
+name: Registry Data Check
+
+on:
+  pull_request:
+    paths:
+      - "registry/**"
+      - "manifests/**"
+
+permissions: {}
+
+jobs:
+  validate-data:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout trusted base commit for validator tooling
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Checkout PR data files into isolated directory (no code or lockfile execution)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr-data
+          sparse-checkout: |
+            registry
+            manifests
+          sparse-checkout-cone-mode: true
+          persist-credentials: false
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+      - name: Install dependencies strictly from trusted base lockfile
+        run: pnpm install --frozen-lockfile
+      - name: Validate PR data using trusted base validators
+        run: |
+          pnpm test:contracts && pnpm test:registry
+          node --import tsx --input-type=module <<'NODE_EOF'
+            import fs from "node:fs";
+            import path from "node:path";
+            import { assertPublishableReport, canonicalSerialize, sha256Hex, validatePublicReport } from "./packages/contracts/src/index.ts";
+            import { validateContributionManifest } from "./packages/registry/src/index.ts";
+
+            function walkJson(dir) {
+              if (!fs.existsSync(dir)) return [];
+              const out = [];
+              for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, ent.name);
+                const lst = fs.lstatSync(full);
+                if (lst.isSymbolicLink()) {
+                  console.error(`Symlink rejected in PR data: ${full}`);
+                  process.exit(1);
+                }
+                if (lst.isDirectory()) out.push(...walkJson(full));
+                else if (lst.isFile() && ent.name.endsWith(".json")) out.push(full);
+              }
+              return out;
+            }
+
+            let checked = 0;
+            for (const f of walkJson("pr-data/registry")) {
+              const base = path.basename(f);
+              if (f.includes(`${path.sep}reports${path.sep}`)) {
+                const parsed = JSON.parse(fs.readFileSync(f, "utf8"));
+                const s = validatePublicReport(parsed);
+                const p = s.valid ? assertPublishableReport(parsed) : { publishable: false, reasons: s.errors };
+                if (!s.valid || !p.publishable) {
+                  console.error(`Invalid PR report ${f}:`, s.errors, p.reasons);
+                  process.exit(1);
+                }
+                checked++;
+              } else if (base === "latest.json" || base === "history.json") {
+                const raw = JSON.parse(fs.readFileSync(f, "utf8"));
+                const ptrs = base === "latest.json" ? [raw] : Array.isArray(raw) ? raw : [];
+                const scopeDir = path.dirname(f);
+                for (const ptr of ptrs) {
+                  const verOrSha = ptr.kind === "package" ? String(ptr.path).replace(/[^A-Za-z0-9._-]/g, "_") : ptr.commit;
+                  const repPath = path.join(scopeDir, "reports", verOrSha, `${ptr.report_id}.json`);
+                  if (!fs.existsSync(repPath) || fs.lstatSync(repPath).isSymbolicLink()) {
+                    console.error(`Pointer ${f} references missing/symlink report: ${repPath}`);
+                    process.exit(1);
+                  }
+                  const rep = JSON.parse(fs.readFileSync(repPath, "utf8"));
+                  const digest = `sha256:${sha256Hex(canonicalSerialize(rep))}`;
+                  if (digest !== ptr.payload_digest || rep.report_id !== ptr.report_id) {
+                    console.error(`Pointer ${f} digest/report_id mismatch for ${ptr.report_id}`);
+                    process.exit(1);
+                  }
+                }
+                checked++;
+              }
+            }
+            for (const f of walkJson("pr-data/manifests")) {
+              const parsed = JSON.parse(fs.readFileSync(f, "utf8"));
+              const m = validateContributionManifest(parsed);
+              if (!m.valid) {
+                console.error(`Invalid PR manifest ${f}:`, m.errors);
+                process.exit(1);
+              }
+              checked++;
+            }
+            console.log(`Validated ${checked} PR registry/pointer/manifest JSON files with zero symlinks.`);
+          NODE_EOF

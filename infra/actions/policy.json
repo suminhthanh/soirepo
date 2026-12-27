@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.0",
+  "public_repository": "suminhthanh/soirepo",
+  "private_infra_repository": "suminhthanh/soirepo-infra",
+  "allow_upstream_scan_in_actions": false,
+  "batch_limits": {
+    "max_active_batches": 1,
+    "max_items_per_batch": 24,
+    "initial_max_parallel": 4,
+    "max_parallel_cap": 12,
+    "shard_timeout_minutes": 10,
+    "matrix_split_threshold": 256
+  },
+  "allowlisted_workflows": [
+    ".github/workflows/pr-checks.yml",
+    ".github/workflows/registry-check.yml",
+    ".github/workflows/registry-batch.yml",
+    ".github/workflows/release.yml",
+    ".github/workflows/site.yml",
+    ".github/workflows/cleanup.yml",
+    ".github/workflows/benchmark.yml"
+  ],
+  "forbidden_triggers": ["pull_request_target"],
+  "forbidden_runners_on_public_repo": ["self-hosted"]
+}

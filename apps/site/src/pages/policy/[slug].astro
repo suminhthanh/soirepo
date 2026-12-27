@@ -1,0 +1,30 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { loadPolicyContent, loadSiteSnapshot, POLICY_PAGES } from "../../data/snapshot";
+
+export function getStaticPaths() {
+  return POLICY_PAGES.map((p) => ({
+    params: { slug: p.slug },
+    props: { page: p }
+  }));
+}
+
+const { page } = Astro.props;
+const snap = loadSiteSnapshot();
+const rawText = loadPolicyContent(page.slug);
+---
+<BaseLayout title={page.titleVi} suppressionVersion={snap.index.suppression_version}>
+  <nav class="flex flex-wrap gap-2 mb-4 text-xs" aria-label="Danh sách chính sách">
+    {POLICY_PAGES.map((p) => (
+      <a
+        href={`/policy/${p.slug}`}
+        class={`px-2 py-1 rounded border ${p.slug === page.slug ? "border-emerald-600 font-semibold" : "border-slate-300 dark:border-slate-700"}`}
+      >
+        {p.slug}
+      </a>
+    ))}
+  </nav>
+  <h1 class="text-2xl font-bold mb-2">{page.titleVi}</h1>
+  <p class="text-sm text-slate-600 dark:text-slate-300 mb-4">{page.summaryVi}</p>
+  <pre class="whitespace-pre-wrap text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 overflow-x-auto">{rawText}</pre>
+</BaseLayout>

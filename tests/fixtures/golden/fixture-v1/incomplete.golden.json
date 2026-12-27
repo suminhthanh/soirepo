@@ -1,0 +1,86 @@
+{
+  "schema_version": "1.0",
+  "report_id": "r_fixture_c8227de61749e8cb",
+  "fixture": true,
+  "target": {
+    "type": "skill",
+    "repository_id": "0",
+    "repository": "local/fixture",
+    "commit": "0000000000000000000000000000000000000000",
+    "path": "incomplete",
+    "scope_id": "b6dd96c68c891193062a63d8f4358e32"
+  },
+  "created_at": "2026-12-27T00:00:00.000Z",
+  "policy": "skills-v1",
+  "policy_version": "1.0",
+  "analysis_key": "6f658656f581aeabeca414da943d194f00fc333baa588da7edcf1239c5608bcb",
+  "snapshot_hash": "c0483b173c922812636601dacaa73d1affe31ad8a0dfd5d59deb0fe98e749306",
+  "evidence_hash": "eac862333db2089a14ea2664c2dca04b12df69ee2b9e2d898f0f3694ef991a7b",
+  "coverage": {
+    "total": 1,
+    "checked": 1,
+    "skipped": 0,
+    "complete": false,
+    "missing_essential": [
+      "scripts/sync-data.sh"
+    ]
+  },
+  "engines": [
+    {
+      "id": "skillspector",
+      "version": "fixture",
+      "ruleset": "soirepo-fixture-v1",
+      "digest": "sha256:1f68ea7c31fe65d4dcca53009148adc4146c317153d9e87735b5a677fd7a662e",
+      "status": "ok",
+      "files_considered": 1,
+      "files_checked": 1,
+      "files_skipped": 0,
+      "issue_count": 0
+    },
+    {
+      "id": "cisco",
+      "version": "fixture",
+      "ruleset": "soirepo-fixture-v1",
+      "digest": "sha256:4fc0acf1f6d37651792bb05f2b543a923fc35cb4367dbb5f410c540fe11c59c3",
+      "status": "ok",
+      "files_considered": 1,
+      "files_checked": 1,
+      "files_skipped": 0,
+      "issue_count": 0
+    }
+  ],
+  "review": {
+    "status": "ok",
+    "locale": "vi",
+    "model_revision": "fixture-reviewer-v1",
+    "summary": "Tại commit 00000000, không ghi nhận phát hiện tĩnh bất thường trong 1 tệp đã kiểm tra.",
+    "capabilities": [
+      "Phạm vi gồm 1 tệp tĩnh tại incomplete."
+    ],
+    "inferred_permissions": [],
+    "explanation": "Đánh giá chỉ dựa trên bằng chứng tĩnh đã lọc; không thực thi mã nguồn và không kiểm chứng hành vi runtime.",
+    "evidence_ids": [
+      "ev_meta_scope",
+      "ev_cov_summary"
+    ],
+    "limitations": [
+      "Phân tích tĩnh không bảo đảm phần mềm an toàn tuyệt đối và chưa kiểm chứng kết nối thực tế."
+    ],
+    "recommendations": [
+      "Kiểm tra lại giấy phép và phiên bản commit khi sử dụng."
+    ],
+    "uncertainty": [
+      "Hành vi động khi chạy trong môi trường thật chưa được xác minh."
+    ]
+  },
+  "findings": [],
+  "score": null,
+  "verdict": "INCOMPLETE",
+  "limitations": [
+    "Thiếu tệp/script thiết yếu được tham chiếu: scripts/sync-data.sh."
+  ],
+  "license": {
+    "spdx": "NOASSERTION",
+    "redistribution_allowed": false
+  }
+}

@@ -1,0 +1,9 @@
+Creative Commons CC0 1.0 Universal (Public Domain Dedication)
+SPDX-License-Identifier: CC0-1.0
+Canonical Legal Code: https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+Summary of applicability in SoiRepo (see COPYRIGHT.md):
+- Applies ONLY to factual registry index metadata over which the project can
+  legally waive rights.
+- Does NOT apply to personal data, Telegram data, API-restricted third-party data,
+  or entire third-party repositories.

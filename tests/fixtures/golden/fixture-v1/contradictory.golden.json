@@ -1,0 +1,125 @@
+{
+  "schema_version": "1.0",
+  "report_id": "r_fixture_f06b7c360a6c6c02",
+  "fixture": true,
+  "target": {
+    "type": "skill",
+    "repository_id": "0",
+    "repository": "local/fixture",
+    "commit": "0000000000000000000000000000000000000000",
+    "path": "contradictory",
+    "scope_id": "6fa10e95d6b27683b04fd5e992299c7c"
+  },
+  "created_at": "2026-12-27T00:00:00.000Z",
+  "policy": "skills-v1",
+  "policy_version": "1.0",
+  "analysis_key": "7ff0ed25d73807d06734381ad0fe213814fa9ebaecb15547e0a1d967cceeb155",
+  "snapshot_hash": "4686c9a3d9e956c4ce9801826bd9604adc5ceb777c9d9357a9b3365545e47c90",
+  "evidence_hash": "8a855417dfa07c32f8846436289c4fbe79846bfad8f3f7ed18f0b42bba79bc85",
+  "coverage": {
+    "total": 1,
+    "checked": 1,
+    "skipped": 0,
+    "complete": true
+  },
+  "engines": [
+    {
+      "id": "skillspector",
+      "version": "fixture",
+      "ruleset": "soirepo-fixture-v1",
+      "digest": "sha256:1f68ea7c31fe65d4dcca53009148adc4146c317153d9e87735b5a677fd7a662e",
+      "status": "ok",
+      "files_considered": 1,
+      "files_checked": 1,
+      "files_skipped": 0,
+      "issue_count": 2
+    },
+    {
+      "id": "cisco",
+      "version": "fixture",
+      "ruleset": "soirepo-fixture-v1",
+      "digest": "sha256:4fc0acf1f6d37651792bb05f2b543a923fc35cb4367dbb5f410c540fe11c59c3",
+      "status": "ok",
+      "files_considered": 1,
+      "files_checked": 1,
+      "files_skipped": 0,
+      "issue_count": 1
+    }
+  ],
+  "review": {
+    "status": "ok",
+    "locale": "vi",
+    "model_revision": "fixture-reviewer-v1",
+    "summary": "Tại commit 00000000, ghi nhận 2 phát hiện tĩnh cần rà soát trước khi cài đặt.",
+    "capabilities": [
+      "Phạm vi gồm 1 tệp tĩnh tại contradictory."
+    ],
+    "inferred_permissions": [],
+    "explanation": "Đánh giá chỉ dựa trên bằng chứng tĩnh đã lọc; không thực thi mã nguồn và không kiểm chứng hành vi runtime.",
+    "evidence_ids": [
+      "ev_meta_scope",
+      "ev_cov_summary",
+      "f_c952d39cc39a",
+      "f_6db7de732da2"
+    ],
+    "limitations": [
+      "Phân tích tĩnh không bảo đảm phần mềm an toàn tuyệt đối và chưa kiểm chứng kết nối thực tế."
+    ],
+    "recommendations": [
+      "Đọc kỹ các phát hiện và đối chiếu đúng commit trước khi cài đặt."
+    ],
+    "uncertainty": [
+      "Hành vi động khi chạy trong môi trường thật chưa được xác minh."
+    ]
+  },
+  "findings": [
+    {
+      "finding_id": "f_c952d39cc39a",
+      "category": "prompt_injection",
+      "severity": "high",
+      "confidence": "high",
+      "rule_id": "INJECT-001",
+      "file": "SKILL.md",
+      "lines": {
+        "start": 10,
+        "end": 10
+      },
+      "evidence_summary": "Phát hiện chỉ dẫn cố gắng ghi đè hệ thống hoặc thao túng hành vi agent.",
+      "engines": [
+        "cisco",
+        "skillspector"
+      ],
+      "recommended_action": "Xóa chỉ dẫn ghi đè prompt hệ thống khỏi tài liệu skill."
+    },
+    {
+      "finding_id": "f_6db7de732da2",
+      "category": "permission_transparency",
+      "severity": "medium",
+      "confidence": "medium",
+      "rule_id": "TRANS-001",
+      "file": "SKILL.md",
+      "lines": {
+        "start": 3,
+        "end": 9
+      },
+      "evidence_summary": "Tài liệu mô tả không dùng mạng nhưng nội dung có tham chiếu kết nối mạng.",
+      "engines": [
+        "skillspector"
+      ],
+      "recommended_action": "Cập nhật tài liệu nêu rõ đích mạng và mục đích sử dụng."
+    }
+  ],
+  "score": 74,
+  "verdict": "REVIEW",
+  "score_override": {
+    "raw_score": 86,
+    "capped_score": 74,
+    "rule": "verified_high_cap",
+    "reason": "Có phát hiện mức high có bằng chứng; nâng mức tối thiểu lên REVIEW và giới hạn điểm tối đa 74."
+  },
+  "limitations": [],
+  "license": {
+    "spdx": "NOASSERTION",
+    "redistribution_allowed": false
+  }
+}
