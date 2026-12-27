@@ -92,6 +92,64 @@ export interface ExternalEngineRunOptions {
   runner?: EngineProcessRunner;
   version?: string;
   ruleset?: string;
+  timeoutSeconds?: number;
+}
+
+function mapExternalFindingCategory(raw: unknown): FindingCategory | undefined {
+  if (isFindingCategory(raw)) return raw;
+  const normalized = String(raw ?? "").trim().toLowerCase().replace(/[_-]+/g, " ");
+  if (!normalized) return undefined;
+  const direct: Record<string, FindingCategory> = {
+    "policy violation": "permission_transparency",
+    "unauthorized tool use": "permission_transparency",
+    "autonomy abuse": "permission_transparency",
+    "tool chaining abuse": "permission_transparency",
+    "privilege escalation": "permission_transparency",
+    "resource abuse": "permission_transparency",
+    "skill md mismatch": "permission_transparency",
+    "excessive permissions": "permission_transparency",
+    "permission transparency": "permission_transparency",
+    "data exfiltration": "data_exfiltration",
+    "data leakage": "data_exfiltration",
+    "credential access": "credential_access",
+    "credential theft": "credential_access",
+    "hardcoded secrets": "credential_access",
+    "secret exposure": "credential_access",
+    "prompt injection": "prompt_injection",
+    "trigger abuse": "prompt_injection",
+    "social engineering": "prompt_injection",
+    "transitive trust abuse": "prompt_injection",
+    "hidden instructions": "prompt_injection",
+    "instruction override": "prompt_injection",
+    "command execution": "command_execution",
+    "command injection": "command_execution",
+    "code execution": "command_execution",
+    "arbitrary code execution": "command_execution",
+    "malware": "command_execution",
+    "supply chain": "supply_chain",
+    "supply chain attack": "supply_chain",
+    "file system": "file_system",
+    "file access": "file_system",
+    "system manipulation": "file_system",
+    "path traversal": "file_system",
+    "network": "network",
+    "network activity": "network",
+    "suspicious url": "network",
+    "obfuscation": "obfuscation",
+    "unicode steganography": "obfuscation",
+    "steganography": "obfuscation"
+  };
+  if (direct[normalized]) return direct[normalized];
+  if (/(exfil|data leak)/.test(normalized)) return "data_exfiltration";
+  if (/(credential|secret|token|password|api key)/.test(normalized)) return "credential_access";
+  if (/(prompt|injection|trigger|social|trust|instruction)/.test(normalized)) return "prompt_injection";
+  if (/(command|exec|shell|malware|backdoor|rce)/.test(normalized)) return "command_execution";
+  if (/(supply|dependency|package|typosquat)/.test(normalized)) return "supply_chain";
+  if (/(file|filesystem|path|system|disk|fs)/.test(normalized)) return "file_system";
+  if (/(network|url|http|ssrf|egress|socket|dns)/.test(normalized)) return "network";
+  if (/(obfusc|stego|unicode|encode|base64|hidden)/.test(normalized)) return "obfuscation";
+  if (/(policy|permission|tool|autonomy|privilege|resource|mismatch|manifest|scope)/.test(normalized)) return "permission_transparency";
+  return undefined;
 }
 
 function parseExternalEngineOutput(engine: EngineId, stdout: string): RawEngineFinding[] {
@@ -104,26 +162,7 @@ function parseExternalEngineOutput(engine: EngineId, stdout: string): RawEngineF
   const root = parsed && typeof parsed === "object" ? parsed as Record<string, unknown> : {};
   if(root.execution_successful===false || (!Array.isArray(root.findings)&&!Array.isArray(root.issues)))throw new Error("ENGINE_RESULT_MISSING");
   const candidates = Array.isArray(root.findings) ? root.findings : Array.isArray(root.issues) ? root.issues : [];
-  const categoryMap: Record<string, FindingCategory> = {
-    policy_violation: "permission_transparency",
-    data_exfiltration: "data_exfiltration",
-    credential_access: "credential_access",
-    prompt_injection: "prompt_injection",
-    command_execution: "command_execution",
-    supply_chain: "supply_chain",
-    file_system: "file_system",
-    network: "network",
-    obfuscation: "obfuscation",
-    permission_transparency: "permission_transparency",
-    "trigger abuse": "prompt_injection",
-    "prompt injection": "prompt_injection",
-    "data exfiltration": "data_exfiltration",
-    "credential access": "credential_access",
-    "command execution": "command_execution",
-    "file system": "file_system",
-    "supply chain": "supply_chain"
-  };
-  const severityMap: Record<string, FindingSeverity> = { INFO: "info", LOW: "low", MEDIUM: "medium", HIGH: "high", CRITICAL: "critical", NONE: "info" };
+  const severityMap: Record<string, FindingSeverity> = { INFO: "info", INFORMATIONAL: "info", LOW: "low", MEDIUM: "medium", MODERATE: "medium", HIGH: "high", CRITICAL: "critical", NONE: "info" };
   const findings: RawEngineFinding[] = [];
   for (const item of candidates) {
     if (!item || typeof item !== "object") throw new Error("ENGINE_FINDING_INVALID");
@@ -131,11 +170,13 @@ function parseExternalEngineOutput(engine: EngineId, stdout: string): RawEngineF
     const severity = isFindingSeverity(value.severity) ? value.severity : severityMap[String(value.severity ?? "").toUpperCase()];
     const numericConfidence = typeof value.confidence === "number" ? value.confidence : undefined;
     const confidence = isFindingConfidence(value.confidence) ? value.confidence : numericConfidence !== undefined ? numericConfidence >= 0.75 ? "high" : numericConfidence >= 0.5 ? "medium" : "low" : "medium";
-    const rawCategory = String(value.category ?? "").toLowerCase().replace(/[_-]+/g, " ");
-    const category = isFindingCategory(value.category) ? value.category : categoryMap[rawCategory] ?? categoryMap[rawCategory.replace(/ /g,"_")];
+    const category = mapExternalFindingCategory(value.category);
     const location = value.location && typeof value.location === "object" ? value.location as Record<string, unknown> : undefined;
-    const file = value.file ?? value.file_path ?? value.path ?? location?.file;
-    if (!severity || !confidence || !isFindingCategory(category) || typeof file !== "string") throw new Error("ENGINE_FINDING_UNMAPPED");
+    const rawFile = value.file ?? value.file_path ?? value.path ?? location?.file;
+    const file = typeof rawFile === "string" && rawFile.trim().length > 0 ? rawFile.trim() : "SKILL.md";
+    if (!severity || !confidence || !isFindingCategory(category)) {
+      throw new Error(`ENGINE_FINDING_UNMAPPED:${String(value.category ?? "missing")}:${String(value.severity ?? "missing")}`);
+    }
     const rawLine = value.line_number ?? value.line ?? location?.start_line;
     const lineNumber = typeof rawLine === "number" && Number.isInteger(rawLine) && rawLine > 0 ? rawLine : undefined;
     const lines = value.lines && typeof value.lines === "object" ? value.lines as Record<string, unknown> : undefined;
@@ -160,7 +201,7 @@ const isFindingCategory = (value: unknown): value is FindingCategory => ["data_e
 
 /** Runs a pinned external engine through the no-network sandbox contract. */
 export async function runExternalEngine(engine: EngineId, options: ExternalEngineRunOptions): Promise<EngineRunResult> {
-  const spec = buildSandboxRunSpec({ imageDigest: options.imageDigest, sourceDir: options.sourceDir, command: options.command });
+  const spec = buildSandboxRunSpec({ imageDigest: options.imageDigest, sourceDir: options.sourceDir, command: options.command, timeoutSeconds: options.timeoutSeconds ?? 300 });
   const output = await (options.runner ?? createDockerProcessRunner()).run(spec);
   const baseSummary = {
     id: engine,
@@ -220,8 +261,8 @@ export function buildSandboxRunSpec(params: {
     "--network=none",
     "--cap-drop=ALL",
     "--security-opt=no-new-privileges",
-    "--memory=512m",
-    "--cpus=1",
+    "--memory=1g",
+    "--cpus=2",
     "--pids-limit=64",
     "--tmpfs",
     "/tmp:rw,noexec,nosuid,size=64m",
@@ -242,8 +283,8 @@ export function buildSandboxRunSpec(params: {
     cap_drop: ["ALL"],
     security_opt: ["no-new-privileges"],
     docker_socket_mounted: false,
-    memory_limit: "512m",
-    cpu_limit: "1",
+    memory_limit: "1g",
+    cpu_limit: "2",
     pids_limit: 64,
     tmpfs_size: "64m",
     timeout_seconds,

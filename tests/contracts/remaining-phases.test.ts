@@ -347,4 +347,40 @@ describe("remaining phase boundaries", () => {
     expect(urls.filter((u) => u.includes("/git/blobs/")).length).toBe(0);
     expect(urls.length).toBeLessThanOrEqual(4);
   });
+
+  it("maps Cisco Skill Scanner categories and defaults missing file_path to SKILL.md", async () => {
+    const runner: EngineProcessRunner = {
+      async run() {
+        return {
+          stdout: JSON.stringify({
+            findings: [
+              { category: "command_injection", severity: "HIGH", file_path: "scripts/run.py", rule_id: "CMD-1" },
+              { category: "unauthorized_tool_use", severity: "MEDIUM", file_path: null, rule_id: "TOOL-1" },
+              { category: "hardcoded_secrets", severity: "CRITICAL", file_path: "config.json", rule_id: "SEC-1" },
+              { category: "system_manipulation", severity: "MEDIUM", file_path: "scripts/io.py", rule_id: "SYS-1" },
+              { category: "unicode_steganography", severity: "LOW", file_path: "SKILL.md", rule_id: "UNI-1" }
+            ]
+          }),
+          stderr: "",
+          exit_code: 0,
+          timed_out: false,
+          duration_ms: 10
+        };
+      }
+    };
+    const res = await runExternalEngine("cisco", {
+      imageDigest: `sha256:${"d".repeat(64)}`,
+      sourceDir: "/tmp/fixture",
+      command: ["skill-scanner"],
+      runner
+    });
+    expect(res.summary.status).toBe("ok");
+    expect(res.findings.map((f) => [f.category, f.file])).toEqual([
+      ["command_execution", "scripts/run.py"],
+      ["permission_transparency", "SKILL.md"],
+      ["credential_access", "config.json"],
+      ["file_system", "scripts/io.py"],
+      ["obfuscation", "SKILL.md"]
+    ]);
+  });
 });

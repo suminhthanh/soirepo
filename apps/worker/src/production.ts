@@ -99,8 +99,8 @@ export function createProductionExecutor(config: ProductionWorkerConfig) {
       snapshot
     });
     const [skillspector, cisco] = await Promise.all([
-      runExternalEngine("skillspector", { imageDigest: config.scannerImageDigest, sourceDir: attemptDir, command: ["skillspector", "scan", "/workspace", "--no-llm", "--format", "json"], version: "2.14.0", ruleset: "static-no-llm" }),
-      runExternalEngine("cisco", { imageDigest: config.scannerImageDigest, sourceDir: attemptDir, command: ["skill-scanner", "scan", "/workspace", "--use-behavioral", "--format", "json"], version: "2.3.4", ruleset: "default-behavioral" })
+      runExternalEngine("skillspector", { imageDigest: config.scannerImageDigest, sourceDir: attemptDir, command: ["skillspector", "scan", "/workspace", "--no-llm", "--format", "json"], version: "2.14.0", ruleset: "static-no-llm", timeoutSeconds: 300 }),
+      runExternalEngine("cisco", { imageDigest: config.scannerImageDigest, sourceDir: attemptDir, command: ["skill-scanner", "scan", "/workspace", "--use-behavioral", "--format", "json"], version: "2.3.4", ruleset: "default-behavioral", timeoutSeconds: 300 })
     ]);
     if (signal.aborted) return { outcome: "failed", error_code: "CANCELED_DURING_SCAN" };
     const engineResults = [skillspector, cisco].map((result) => ({ ...result, summary: scannerSummary(result.summary, snapshot) }));
