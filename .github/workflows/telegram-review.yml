@@ -35,20 +35,25 @@ jobs:
           cache: "pnpm"
       - name: Install dependencies (frozen)
         run: pnpm install --frozen-lockfile
-      - name: Pull scanner image from GHCR
+      - name: Pull scanner and reviewer CLI images from GHCR
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           EXPECTED_SCANNER_DIGEST: ${{ vars.SCANNER_IMAGE_DIGEST }}
         run: |
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          IMAGE="ghcr.io/suminhthanh/soirepo-scan@sha256:86b46694eec8922c6eccf0a28753db1425c9f0511300dd2f549e7eacf6d4fc25"
-          docker pull "$IMAGE"
-          IMAGE_ID="$(docker image inspect --format '{{.Id}}' "$IMAGE")"
+          SCAN_IMAGE="ghcr.io/suminhthanh/soirepo-scan@sha256:86b46694eec8922c6eccf0a28753db1425c9f0511300dd2f549e7eacf6d4fc25"
+          docker pull "$SCAN_IMAGE"
+          IMAGE_ID="$(docker image inspect --format '{{.Id}}' "$SCAN_IMAGE")"
           if [ -n "$EXPECTED_SCANNER_DIGEST" ] && [ "$IMAGE_ID" != "$EXPECTED_SCANNER_DIGEST" ]; then
             echo "Scanner image digest mismatch: expected=$EXPECTED_SCANNER_DIGEST actual=$IMAGE_ID" >&2
             exit 1
           fi
           echo "SCANNER_IMAGE_DIGEST=${IMAGE_ID}" >> "$GITHUB_ENV"
+
+          REVIEW_IMAGE="ghcr.io/suminhthanh/soirepo-review:latest"
+          docker pull "$REVIEW_IMAGE"
+          REVIEW_ID="$(docker image inspect --format '{{.Id}}' "$REVIEW_IMAGE")"
+          echo "REVIEWER_IMAGE_DIGEST=${REVIEW_ID}" >> "$GITHUB_ENV"
       - name: Process queued Telegram review jobs
         env:
           GATEWAY_INTERNAL_BASE_URL: ${{ vars.GATEWAY_INTERNAL_BASE_URL || 'https://soirepo.zerobin.cc' }}

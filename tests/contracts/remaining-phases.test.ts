@@ -8,7 +8,7 @@ import { runExternalEngine, type EngineProcessRunner } from "@soirepo/scanners";
 import { loadLocalSkillSnapshot } from "@soirepo/source";
 import { buildEvidenceBundle } from "@soirepo/review";
 import { AdmissionRateLimiter } from "@soirepo/intake";
-import { createProductionWorker } from "../../apps/worker/src/production.js";
+import { createProductionWorker, selectCliProviderForModel } from "../../apps/worker/src/production.js";
 
 describe("remaining phase boundaries", () => {
   it("pins a GitHub snapshot to one full commit and rejects truncated trees", async () => {
@@ -343,7 +343,8 @@ describe("remaining phase boundaries", () => {
     });
     const parsed = parseGitHubSkillInput("https://github.com/acme/huge-skill");
     const { snapshot } = await client.fetchSkillSnapshot(parsed, { contentMode: "metadata" });
-    expect(snapshot.files.length).toBe(251);
+    expect(snapshot.files.length).toBe(100);
+    expect(snapshot.truncated).toBe(true);
     expect(urls.filter((u) => u.includes("/git/blobs/")).length).toBe(0);
     expect(urls.length).toBeLessThanOrEqual(4);
   });
@@ -382,5 +383,12 @@ describe("remaining phase boundaries", () => {
       ["file_system", "scripts/io.py"],
       ["obfuscation", "SKILL.md"]
     ]);
+  });
+
+  it("routes Claude models to claude_cli and OpenAI/GPT models to codex_cli", () => {
+    expect(selectCliProviderForModel("claude-sonnet-4-6")).toBe("claude_cli");
+    expect(selectCliProviderForModel("claude-opus-4-6")).toBe("claude_cli");
+    expect(selectCliProviderForModel("gpt-6-luna")).toBe("codex_cli");
+    expect(selectCliProviderForModel("o3-mini")).toBe("codex_cli");
   });
 });

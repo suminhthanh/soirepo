@@ -1,13 +1,13 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { assemblePublicReport } from "@soirepo/reports";
 import { loadSkillsPolicy } from "@soirepo/policy";
-import { buildEvidenceBundle, createFetchProviderTransport, reviewEvidence, AiBudgetLedger, type ReviewerProviderId } from "@soirepo/review";
+import { buildEvidenceBundle, createFetchProviderTransport, reviewEvidence, validateReviewCitations, AiBudgetLedger, type RedactedEvidenceBundle, type ReviewerProviderId } from "@soirepo/review";
 import { normalizeAndDedupeFindings, runExternalEngine } from "@soirepo/scanners";
 import { findMissingReferencedScripts, GitHubSourceClient, parseGitHubSkillInput } from "@soirepo/source";
-import type { PublicEngineSummaryV1, PublicReportV1 } from "@soirepo/contracts";
+import type { PublicEngineSummaryV1, PublicReportV1, ReviewV1 } from "@soirepo/contracts";
 import { StandaloneExternalWorker, type WorkerApiClient, type WorkerExecutionOutcome, type WorkerLease } from "./index.js";
 
 export interface ProductionWorkerConfig {
@@ -16,6 +16,7 @@ export interface ProductionWorkerConfig {
   workerId: string;
   githubToken?: string;
   scannerImageDigest: string;
+  reviewerImageDigest?: string;
   aiApiKey?: string;
   aiGatewayBaseUrl?: string;
   aiModel?: string;
@@ -24,6 +25,95 @@ export interface ProductionWorkerConfig {
   aiOutputMicroUsdPer1k?: number;
   dailyBudgetUsd?: number;
   scratchRoot: string;
+}
+
+export function selectCliProviderForModel(model: string): "claude_cli" | "codex_cli" {
+  const lower = model.trim().toLowerCase();
+  if (lower.startsWith("claude") || lower.includes("anthropic")) return "claude_cli";
+  return "codex_cli";
+}
+
+function runDockerCliReview(params: {
+  imageDigest: string;
+  attemptDir: string;
+  bundle: RedactedEvidenceBundle;
+  model: string;
+  apiKey: string;
+  gatewayBaseUrl: string;
+  cliProvider: "claude_cli" | "codex_cli";
+  locale: "vi" | "en";
+  timeoutMs: number;
+}): Promise<ReviewV1> {
+  return new Promise((resolve) => {
+    const args = [
+      "run",
+      "--rm",
+      "-i",
+      "--init",
+      "--user", "65532:65532",
+      "--read-only",
+      "--cap-drop=ALL",
+      "--security-opt=no-new-privileges",
+      "--memory=1g",
+      "--cpus=2",
+      "--tmpfs", "/tmp:rw,noexec,nosuid,size=128m",
+      "--mount", `type=bind,source=${params.attemptDir},target=/workspace,readonly`,
+      "-e", `AI_MODEL=${params.model}`,
+      "-e", `AI_GATEWAY_BASE_URL=${params.gatewayBaseUrl}`,
+      "-e", `AI_API_KEY=${params.apiKey}`,
+      "-e", `AI_LOCALE=${params.locale}`,
+      "-e", `AI_CLI_PROVIDER=${params.cliProvider}`,
+      "-e", `AI_TIMEOUT_MS=${params.timeoutMs}`,
+      "--pull=never",
+      params.imageDigest
+    ];
+    const child = spawn("docker", args, { stdio: ["pipe", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, params.timeoutMs + 15_000);
+    child.stdout.on("data", (chunk: Buffer) => { stdout += chunk.toString("utf8"); });
+    child.stderr.on("data", (chunk: Buffer) => { stderr += chunk.toString("utf8"); });
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      resolve({ status: "failed", reason: `CLI_DOCKER_ERROR:${err.message}`, locale: params.locale, model_revision: params.model });
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (timedOut) {
+        resolve({ status: "failed", reason: "CLI_PROVIDER_TIMEOUT", locale: params.locale, model_revision: params.model });
+        return;
+      }
+      if (code !== 0 || !stdout.trim()) {
+        const detail = stderr.trim().slice(0, 180).replace(/\s+/g, " ");
+        resolve({ status: "failed", reason: `CLI_PROVIDER_EXIT_${code ?? 1}${detail ? `:${detail}` : ""}`, locale: params.locale, model_revision: params.model });
+        return;
+      }
+      try {
+        const trimmed = stdout.trim();
+        const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+        const parsed = JSON.parse(fenced ? fenced[1]! : trimmed) as ReviewV1;
+        if (!parsed || parsed.status !== "ok") {
+          resolve({ status: "failed", reason: "CLI_PROVIDER_INVALID_REVIEW", locale: params.locale, model_revision: params.model });
+          return;
+        }
+        const citations = validateReviewCitations(parsed, params.bundle);
+        if (!citations.valid) {
+          // Drop fabricated citations only if none valid, otherwise fail closed per contract
+          resolve({ status: "failed", reason: `invalid_evidence_citation:${citations.invalid_ids.join(",")}`, locale: params.locale, model_revision: params.model });
+          return;
+        }
+        resolve({ ...parsed, locale: params.locale, model_revision: params.model });
+      } catch {
+        resolve({ status: "failed", reason: "CLI_PROVIDER_INVALID_JSON", locale: params.locale, model_revision: params.model });
+      }
+    });
+    child.stdin.write(JSON.stringify({ schema_version: "1.0", locale: params.locale, evidence: params.bundle }));
+    child.stdin.end();
+  });
 }
 
 async function populateSnapshotFromTarball(params: {
@@ -113,6 +203,21 @@ export function createProductionExecutor(config: ProductionWorkerConfig) {
       review = { status: "skipped", reason: "missing_provider_credentials", locale: "vi", model_revision: config.aiModel ?? "unconfigured" };
     } else if (config.aiInputMicroUsdPer1k === undefined || config.aiOutputMicroUsdPer1k === undefined) {
       review = { status: "skipped", reason: "missing_price_table_paid_provider_blocked", locale: "vi", model_revision: config.aiModel };
+    } else if (config.reviewerImageDigest && /^sha256:[a-f0-9]{64}$/.test(config.reviewerImageDigest)) {
+      const cliProvider = config.aiProvider === "claude_cli" || config.aiProvider === "codex_cli"
+        ? config.aiProvider
+        : selectCliProviderForModel(config.aiModel);
+      review = await runDockerCliReview({
+        imageDigest: config.reviewerImageDigest,
+        attemptDir,
+        bundle: evidence,
+        model: config.aiModel,
+        apiKey: config.aiApiKey,
+        gatewayBaseUrl: config.aiGatewayBaseUrl,
+        cliProvider,
+        locale: "vi",
+        timeoutMs: 240_000
+      });
     } else {
       const budget = new AiBudgetLedger(config.dailyBudgetUsd ?? 0);
       budget.registerPrice(provider, config.aiModel, { input_microusd_per_1k: config.aiInputMicroUsdPer1k, output_microusd_per_1k: config.aiOutputMicroUsdPer1k });

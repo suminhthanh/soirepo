@@ -290,7 +290,7 @@ export interface SnapshotLimits {
 
 export const DEFAULT_SKILL_LIMITS: SnapshotLimits = {
   maxTotalBytes: 20 * 1024 * 1024, // 20 MiB
-  maxFiles: 400,
+  maxFiles: 100,
   maxFileBytes: 5 * 1024 * 1024, // 5 MiB
   maxDepth: 20
 };
@@ -311,7 +311,7 @@ const IGNORED_SKILL_PATH_SEGMENTS = new Set([
 
 const HIGH_PRIORITY_EXTS = new Set([
   ".sh", ".bash", ".zsh", ".ps1", ".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx",
-  ".rb", ".go", ".rs", ".php", ".pl", ".lua", ".yaml", ".yml", ".toml", ".json"
+  ".rb", ".go", ".rs", ".php", ".pl", ".lua", ".yaml", ".yml", ".toml"
 ]);
 
 function isIgnoredSkillTreeEntry(relPath: string): boolean {
