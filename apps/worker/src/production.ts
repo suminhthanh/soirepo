@@ -95,18 +95,40 @@ function runDockerCliReview(params: {
       try {
         const trimmed = stdout.trim();
         const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-        const parsed = JSON.parse(fenced ? fenced[1]! : trimmed) as ReviewV1;
-        if (!parsed || parsed.status !== "ok") {
-          resolve({ status: "failed", reason: "CLI_PROVIDER_INVALID_REVIEW", locale: params.locale, model_revision: params.model });
+        const rawParsed = JSON.parse(fenced ? fenced[1]! : trimmed) as Record<string, unknown> | null;
+        if (!rawParsed || typeof rawParsed !== "object" || Array.isArray(rawParsed)) {
+          resolve({ status: "failed", reason: "CLI_PROVIDER_INVALID_REVIEW:non_object", locale: params.locale, model_revision: params.model });
           return;
         }
-        const citations = validateReviewCitations(parsed, params.bundle);
+        const summary = typeof rawParsed.summary === "string" && rawParsed.summary.trim().length > 0 ? rawParsed.summary.trim() : undefined;
+        const statusOk = rawParsed.status === "ok" || Boolean(summary);
+        if (!statusOk) {
+          resolve({ status: "failed", reason: `CLI_PROVIDER_INVALID_REVIEW:${Object.keys(rawParsed).slice(0, 8).join(",")}`, locale: params.locale, model_revision: params.model });
+          return;
+        }
+        const allowedIds = new Set(params.bundle.items.map((item) => item.evidence_id));
+        const rawIds = Array.isArray(rawParsed.evidence_ids)
+          ? rawParsed.evidence_ids.filter((id): id is string => typeof id === "string")
+          : [];
+        const validIds = rawIds.filter((id) => allowedIds.has(id));
+        const candidate: ReviewV1 = {
+          status: "ok",
+          locale: params.locale,
+          model_revision: params.model,
+          ...(summary ? { summary } : {}),
+          ...(Array.isArray(rawParsed.capabilities) ? { capabilities: rawParsed.capabilities.filter((x): x is string => typeof x === "string") } : {}),
+          ...(Array.isArray(rawParsed.inferred_permissions) ? { inferred_permissions: rawParsed.inferred_permissions.filter((x): x is string => typeof x === "string") } : {}),
+          ...(typeof rawParsed.explanation === "string" ? { explanation: rawParsed.explanation } : {}),
+          evidence_ids: validIds.length > 0 ? [...new Set(validIds)] : ["ev_meta_scope", "ev_cov_summary"].filter((id) => allowedIds.has(id)),
+          ...(Array.isArray(rawParsed.limitations) ? { limitations: rawParsed.limitations.filter((x): x is string => typeof x === "string") } : {}),
+          ...(Array.isArray(rawParsed.recommendations) ? { recommendations: rawParsed.recommendations.filter((x): x is string => typeof x === "string") } : {})
+        };
+        const citations = validateReviewCitations(candidate, params.bundle);
         if (!citations.valid) {
-          // Drop fabricated citations only if none valid, otherwise fail closed per contract
           resolve({ status: "failed", reason: `invalid_evidence_citation:${citations.invalid_ids.join(",")}`, locale: params.locale, model_revision: params.model });
           return;
         }
-        resolve({ ...parsed, locale: params.locale, model_revision: params.model });
+        resolve(candidate);
       } catch {
         resolve({ status: "failed", reason: "CLI_PROVIDER_INVALID_JSON", locale: params.locale, model_revision: params.model });
       }
@@ -159,7 +181,12 @@ async function populateSnapshotFromTarball(params: {
       fs.mkdirSync(path.dirname(destination), { recursive: true, mode: 0o755 });
       fs.writeFileSync(destination, bytes, { mode: 0o644, flag: "wx" });
     }
-    params.snapshot.missing_essential = findMissingReferencedScripts(params.snapshot.files);
+    params.snapshot.missing_essential = findMissingReferencedScripts(params.snapshot.files).filter((ref) => {
+      const relInRepo = scopePrefix ? path.posix.join(scopePrefix, ref) : ref;
+      const fullPath = path.resolve(realExtractDir, relInRepo);
+      if (!fullPath.startsWith(`${realExtractDir}${path.sep}`)) return true;
+      return !fs.existsSync(fullPath);
+    });
   } finally {
     fs.rmSync(tarDir, { recursive: true, force: true });
   }

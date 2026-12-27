@@ -136,18 +136,25 @@ function mapExternalFindingCategory(raw: unknown): FindingCategory | undefined {
     "network activity": "network",
     "suspicious url": "network",
     "obfuscation": "obfuscation",
+    "analysis evasion": "obfuscation",
+    "defense evasion": "obfuscation",
     "unicode steganography": "obfuscation",
-    "steganography": "obfuscation"
+    "steganography": "obfuscation",
+    "persistence": "command_execution",
+    "impact": "command_execution",
+    "discovery": "file_system",
+    "collection": "data_exfiltration",
+    "reconnaissance": "network"
   };
   if (direct[normalized]) return direct[normalized];
-  if (/(exfil|data leak)/.test(normalized)) return "data_exfiltration";
+  if (/(exfil|data leak|collection)/.test(normalized)) return "data_exfiltration";
   if (/(credential|secret|token|password|api key)/.test(normalized)) return "credential_access";
   if (/(prompt|injection|trigger|social|trust|instruction)/.test(normalized)) return "prompt_injection";
-  if (/(command|exec|shell|malware|backdoor|rce)/.test(normalized)) return "command_execution";
+  if (/(command|exec|shell|malware|backdoor|rce|persist|impact)/.test(normalized)) return "command_execution";
   if (/(supply|dependency|package|typosquat)/.test(normalized)) return "supply_chain";
-  if (/(file|filesystem|path|system|disk|fs)/.test(normalized)) return "file_system";
-  if (/(network|url|http|ssrf|egress|socket|dns)/.test(normalized)) return "network";
-  if (/(obfusc|stego|unicode|encode|base64|hidden)/.test(normalized)) return "obfuscation";
+  if (/(file|filesystem|path|system|disk|fs|discovery)/.test(normalized)) return "file_system";
+  if (/(network|url|http|ssrf|egress|socket|dns|recon)/.test(normalized)) return "network";
+  if (/(obfusc|stego|unicode|encode|base64|hidden|evasion|bypass|tamper)/.test(normalized)) return "obfuscation";
   if (/(policy|permission|tool|autonomy|privilege|resource|mismatch|manifest|scope)/.test(normalized)) return "permission_transparency";
   return undefined;
 }
