@@ -176,7 +176,9 @@ export async function runExternalEngine(engine: EngineId, options: ExternalEngin
     return { summary: { ...baseSummary, status: "timeout", reasons: ["ENGINE_TIMEOUT"] }, findings: [], duration_ms: output.duration_ms, exit_code: 124, redactions_applied: 0 };
   }
   if (!output.stdout.trim()) {
-    return { summary: { ...baseSummary, status: "failed", reasons: ["EMPTY_STDOUT_NOT_TREATED_AS_CLEAN"] }, findings: [], duration_ms: output.duration_ms, exit_code: output.exit_code, redactions_applied: 0 };
+    const reasons = ["EMPTY_STDOUT_NOT_TREATED_AS_CLEAN"];
+    if (output.exit_code !== 0) reasons.push(`ENGINE_EXIT_${output.exit_code}`);
+    return { summary: { ...baseSummary, status: "failed", reasons }, findings: [], duration_ms: output.duration_ms, exit_code: output.exit_code, redactions_applied: 0 };
   }
   try {
     const findings = parseExternalEngineOutput(engine, output.stdout);

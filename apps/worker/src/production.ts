@@ -66,8 +66,8 @@ async function populateSnapshotFromTarball(params: {
       const relative = file.path === "." ? "SKILL.md" : file.path;
       const destination = path.resolve(params.attemptDir, relative);
       if (!destination.startsWith(`${path.resolve(params.attemptDir)}${path.sep}`)) throw new Error("SNAPSHOT_PATH_ESCAPE");
-      fs.mkdirSync(path.dirname(destination), { recursive: true });
-      fs.writeFileSync(destination, bytes, { mode: 0o600, flag: "wx" });
+      fs.mkdirSync(path.dirname(destination), { recursive: true, mode: 0o755 });
+      fs.writeFileSync(destination, bytes, { mode: 0o644, flag: "wx" });
     }
     params.snapshot.missing_essential = findMissingReferencedScripts(params.snapshot.files);
   } finally {

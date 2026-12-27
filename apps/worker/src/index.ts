@@ -128,7 +128,7 @@ export class StandaloneExternalWorker {
       throw new Error(`INVALID_LEASE_GENERATION:${lease.generation}`);
     }
 
-    fs.mkdirSync(this.scratchRoot, { recursive: true });
+    fs.mkdirSync(this.scratchRoot, { recursive: true, mode: 0o755 });
     const realScratchRoot = fs.realpathSync(this.scratchRoot);
     const attemptDir = fs.mkdtempSync(
       path.join(realScratchRoot, `soirepo-attempt-${lease.work_id}-g${lease.generation}-`)
@@ -141,6 +141,9 @@ export class StandaloneExternalWorker {
       fs.rmSync(attemptDir, { recursive: true, force: true });
       throw new Error("SCRATCH_DIR_CONTAINMENT_VIOLATION");
     }
+    // Container scanners run as unprivileged UID 65532:65532 with a read-only bind mount;
+    // mkdtempSync defaults to 0o700 which blocks UID 65532 on Linux.
+    fs.chmodSync(realAttemptDir, 0o755);
     this.scratchDirsCreated.push(realAttemptDir);
 
     const controller = new AbortController();
