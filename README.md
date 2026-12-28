@@ -2,15 +2,22 @@
 
 **SoiRepo** là hệ thống registry cộng đồng và đánh giá tĩnh độc lập (gắn chặt với từng commit SHA hoặc package digest) cho **AI Agent Skills** (`/skills` — SoiSkill), **Repository**, **MCP servers**, **Plugins**, **Pull Requests** và **Packages**, kèm tùy chọn xuất video 60 giây (**SoiRepo Shorts**, tắt mặc định).
 
-> **Trạng thái hiện tại**: Repository đang ở chế độ **private**, hoàn thiện phần mã nguồn, kiểm thử, giả lập D1/Telegram/Storage và website Astro + Tailwind + Pagefind ở môi trường **local**. Toàn bộ hạ tầng live (scanner binaries/Docker, Cloudflare, Telegram Bot API, GitHub App, self-hosted JIT runners, upload media và phê duyệt pháp lý R1–R4) đang giữ ở trạng thái **deferred** cho tới khi có ủy quyền.
+- **Website & API công khai**: [https://soirepo.zerobin.cc](https://soirepo.zerobin.cc) · Health: [`/healthz`](https://soirepo.zerobin.cc/healthz)
+- **Telegram Bot**: [@SoiRepoBot](https://t.me/SoiRepoBot)
+- **Repository**: [suminhthanh/soirepo](https://github.com/suminhthanh/soirepo)
+
+> **Trạng thái hiện tại (Production Skills MVP)**:
+> - **Cloudflare Production (`APP_ENV=production`)**: Worker `soirepo-gateway` (`workers_dev=false`, `observability=true`), D1 `soirepo-db`, Queues `soirepo-work-queue`/`soirepo-work-dlq`, R2 `soirepo-media`, và Cloudflare Pages `soirepo-site` đang hoạt động tại `https://soirepo.zerobin.cc` với các route `/healthz`, `/hooks/*`, `/internal/*`, `/status/*`, `/r/*`, `/api/v1/badges/*` (kiểm tra HEAD GitHub trực tiếp), và `/api/v1/reports/*` (bảo vệ chặn 410 fail-closed qua D1 `suppressions`).
+> - **Scan & AI Review cô lập**: Chạy qua GitHub-hosted Actions (`.github/workflows/telegram-review.yml`, không dùng self-hosted runners — xem [ADR 0006](./docs/adr/0006-no-self-hosted-and-readonly-reviewer.md)) với hai container GHCR khóa theo `@sha256:` digest (`soirepo-scan` không mạng/read-only và `soirepo-review` read-only với phiên bản CLI đã ghim).
+> - **Cờ tính năng an toàn**: `VIDEO_ENABLED=false`, `DAILY_ENABLED=false`, `PRIVATE_SCAN_ENABLED=false`, `DAILY_REVIEW_LIMIT=50`, `DAILY_AI_BUDGET_USD=0`.
 
 ---
 
 ## Bắt đầu nhanh (Tiếng Việt)
 
 ### Yêu cầu môi trường
-- Node.js `>= 22.23.4` (khuyến nghị Node 24 LTS) và `pnpm@12.23.0`
-- `ffmpeg` / `ffprobe` (tùy chọn, dùng cho kiểm thử QA video cục bộ)
+- Node.js `>= 22.0.0` (khuyến nghị Node 24 LTS) và `pnpm@12.23.0`
+- `actionlint` (kiểm tra workflow CI), `docker` (chạy scanner container / benchmark 60 fixture), `ffmpeg` / `ffprobe` (kiểm thử QA video cục bộ)
 
 ### Cài đặt & Kiểm thử cục bộ (không cần API key hay secret)
 ```bash
@@ -19,9 +26,15 @@ pnpm typecheck
 pnpm test:all
 pnpm build:site
 pnpm verify:plan
+actionlint
 pnpm demo:skill
 pnpm smoke:render
 pnpm smoke:publication
+```
+
+### Benchmark 60 fixture bằng container scanner thật
+```bash
+pnpm benchmark:engines
 ```
 
 ### Lệnh CLI offline mẫu
@@ -38,12 +51,19 @@ pnpm exec tsx apps/cli/src/index.ts validate tests/fixtures/golden/fixture-v1/do
 
 **SoiRepo** provides independent, evidence-backed static reviews pinned to immutable commit SHAs or package digests for AI Agent Skills, repositories, MCP servers, plugins, PRs, and packages. Untrusted target repositories are **never executed** (no hooks, build steps, dependency installs, or live MCP calls).
 
+### Production Architecture
+- **Edge & Control Plane**: Cloudflare Workers (`soirepo-gateway`, `APP_ENV=production`, `workers_dev=false`, `observability=true`), D1 (`soirepo-db`), Queues (`soirepo-work-queue` + DLQ), and Cloudflare Pages (`soirepo-site`) serving `https://soirepo.zerobin.cc`.
+- **Live Badge & Suppression Edge Guard**: `/api/v1/badges/<scope-id>.svg` performs live GitHub HEAD verification (15-minute bounded TTL, `STALE` on HEAD/policy drift, `UNKNOWN` on API error/rate-limit, never `stale-if-error` or green on error); `/r/*`, `/api/v1/reports/*`, and `/api/v1/badges/*` enforce fail-closed `410 Gone` / `503` suppression checks against D1 `suppressions`.
+- **Disposable Execution (No Self-Hosted Runners)**: On-demand Telegram scans run via `.github/workflows/telegram-review.yml` on GitHub-hosted `ubuntu-24.04` runners using digest-pinned GHCR images (`soirepo-scan` with `--network=none --read-only --cap-drop=ALL --user 65532:65532` and `soirepo-review` with pinned `@openai/codex` + `@anthropic-ai/claude-code` CLIs).
+- **Closed-Loop CI/CD**: `pr-checks.yml` enforces DCO trailers, `actionlint`, `typecheck`, full Vitest suite, and `build:site`; `site.yml` builds and deploys `apps/site/dist` to Cloudflare Pages on `main`; `release.yml` verifies registry payload digests and creates immutable GitHub Releases on dispatch.
+
 ### Local Verification (Zero Secrets Required)
 ```bash
 pnpm install --frozen-lockfile
 pnpm verify:plan        # typecheck + all vitest suites + Astro/Tailwind/Pagefind site build
+actionlint              # lint all .github/workflows/*.yml
 pnpm demo:skill         # offline fixture review in Vietnamese Markdown
-pnpm smoke:engines      # checks presence of live scanner binaries (reports missing locally)
+pnpm benchmark:engines  # run real 60-fixture containerized scanner benchmark (requires Docker)
 pnpm smoke:render       # offline deterministic video pipeline smoke check
 pnpm smoke:publication  # local emulated storage putVerified + withdraw smoke check
 ```
@@ -53,9 +73,17 @@ pnpm smoke:publication  # local emulated storage putVerified + withdraw smoke ch
 ## Kiến trúc & Tài liệu chính / Architecture & Docs
 
 - **Kế hoạch & tiến độ**: [plan.md](./plan.md) · [docs/progress.md](./docs/progress.md) · [AGENTS.md](./AGENTS.md)
-- **Kiến trúc & ADR**: [docs/adr/0001-workspace-and-contracts.md](./docs/adr/0001-workspace-and-contracts.md) · [docs/adr/0002-scanner-adapters-and-sandbox.md](./docs/adr/0002-scanner-adapters-and-sandbox.md) · [docs/adr/0003-phase04-profiles-integrations-and-phase05-media.md](./docs/adr/0003-phase04-profiles-integrations-and-phase05-media.md) · [docs/adr/0004-remaining-phase-boundaries.md](./docs/adr/0004-remaining-phase-boundaries.md) · [docs/adr/upstream.md](./docs/adr/upstream.md)
-- **Vận hành, khôi phục & bảo mật**: [infra/ops/runbook.md](./infra/ops/runbook.md) · [infra/ops/deploy-restore-secrets.md](./infra/ops/deploy-restore-secrets.md) · [infra/runners/jit-lifecycle.md](./infra/runners/jit-lifecycle.md) · [infra/ops/self-hosted-fault-drill.md](./infra/ops/self-hosted-fault-drill.md) · [docs/metrics.md](./docs/metrics.md) · [docs/compatibility.md](./docs/compatibility.md)
-- **Phương pháp & Chính sách (bản nháp chờ xác minh trước public beta)**: [REVIEW_METHODOLOGY.md](./REVIEW_METHODOLOGY.md) · [DISCLAIMER.md](./DISCLAIMER.md) · [CONTENT_POLICY.md](./CONTENT_POLICY.md) · [AI_DISCLOSURE.md](./AI_DISCLOSURE.md) · [PRIVACY.md](./PRIVACY.md) · [TERMS.md](./TERMS.md) · [TAKEDOWN.md](./TAKEDOWN.md) · [APPEALS.md](./APPEALS.md) · [SECURITY.md](./SECURITY.md)
+- **Kiến trúc & ADR**:
+  - [ADR 0001 — Workspace & Contracts](./docs/adr/0001-workspace-and-contracts.md)
+  - [ADR 0002 — Scanner Adapters & Sandbox](./docs/adr/0002-scanner-adapters-and-sandbox.md)
+  - [ADR 0003 — Phase 04 Profiles, Integrations & Phase 05 Media](./docs/adr/0003-phase04-profiles-integrations-and-phase05-media.md)
+  - [ADR 0004 — Remaining Phase Boundaries](./docs/adr/0004-remaining-phase-boundaries.md)
+  - [ADR 0005 — Cloudflare Worker Runtime](./docs/adr/0005-cloudflare-worker-runtime.md)
+  - [ADR 0006 — No Self-Hosted Runners & Read-Only Reviewer Container](./docs/adr/0006-no-self-hosted-and-readonly-reviewer.md)
+  - [Upstream Dependencies & Pins](./docs/adr/upstream.md)
+- **Kiểm chứng & Benchmark**: [docs/verification/staging-2026-12-27/report.md](./docs/verification/staging-2026-12-27/report.md) · [docs/verification/benchmark-60-2026-12-28/report.md](./docs/verification/benchmark-60-2026-12-28/report.md)
+- **Vận hành, khôi phục & bảo mật**: [infra/ops/runbook.md](./infra/ops/runbook.md) · [infra/ops/deploy-restore-secrets.md](./infra/ops/deploy-restore-secrets.md) · [docs/metrics.md](./docs/metrics.md) · [docs/compatibility.md](./docs/compatibility.md)
+- **Phương pháp & Chính sách**: [REVIEW_METHODOLOGY.md](./REVIEW_METHODOLOGY.md) · [DISCLAIMER.md](./DISCLAIMER.md) · [CONTENT_POLICY.md](./CONTENT_POLICY.md) · [AI_DISCLOSURE.md](./AI_DISCLOSURE.md) · [PRIVACY.md](./PRIVACY.md) · [TERMS.md](./TERMS.md) · [TAKEDOWN.md](./TAKEDOWN.md) · [APPEALS.md](./APPEALS.md) · [SECURITY.md](./SECURITY.md)
 
 ## Giấy phép & Đóng góp / License & Contributing
 

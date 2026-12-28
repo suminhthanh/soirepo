@@ -34,6 +34,7 @@
     "build:site": "tsx apps/site/src/build.ts",
     "demo:skill": "tsx apps/cli/src/index.ts review tests/fixtures/skills/docs-only --fixture --format markdown",
     "smoke:engines": "tsx apps/cli/src/smoke-engines.ts",
+    "benchmark:engines": "tsx scripts/run-container-benchmark.ts",
     "smoke:render": "tsx apps/media-worker/src/smoke-render.ts",
     "smoke:publication": "tsx apps/media-worker/src/smoke-publication.ts",
     "worker:run": "tsx apps/worker/src/cli.ts",
