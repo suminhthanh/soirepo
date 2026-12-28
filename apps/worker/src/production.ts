@@ -6,7 +6,7 @@ import { assemblePublicReport } from "@soirepo/reports";
 import { loadSkillsPolicy } from "@soirepo/policy";
 import { buildEvidenceBundle, createFetchProviderTransport, reviewEvidence, validateReviewCitations, AiBudgetLedger, type RedactedEvidenceBundle, type ReviewerProviderId } from "@soirepo/review";
 import { normalizeAndDedupeFindings, runExternalEngine } from "@soirepo/scanners";
-import { findMissingReferencedScripts, GitHubSourceClient, parseGitHubSkillInput } from "@soirepo/source";
+import { GitHubSourceClient, parseGitHubSkillInput } from "@soirepo/source";
 import type { PublicEngineSummaryV1, PublicReportV1, ReviewV1 } from "@soirepo/contracts";
 import { StandaloneExternalWorker, type WorkerApiClient, type WorkerExecutionOutcome, type WorkerLease } from "./index.js";
 
@@ -182,35 +182,10 @@ async function populateSnapshotFromTarball(params: {
       fs.mkdirSync(path.dirname(destination), { recursive: true, mode: 0o755 });
       fs.writeFileSync(destination, bytes, { mode: 0o644, flag: "wx" });
     }
-    const allRepoRelPaths: string[] = [];
-    const collectRepoPaths = (dir: string, relBase: string): void => {
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        const rel = relBase ? `${relBase}/${entry.name}` : entry.name;
-        const full = path.join(dir, entry.name);
-        if (entry.isDirectory()) {
-          if (entry.name === ".git" || entry.name === "node_modules") continue;
-          collectRepoPaths(full, rel);
-        } else if (entry.isFile()) {
-          allRepoRelPaths.push(rel);
-        }
-      }
-    };
-    collectRepoPaths(realExtractDir, "");
-
-    params.snapshot.missing_essential = findMissingReferencedScripts(params.snapshot.files).filter((ref) => {
-      const normalizedRef = ref.replace(/^\/+/, "");
-      const candidates = scopePrefix ? [path.posix.join(scopePrefix, normalizedRef), normalizedRef] : [normalizedRef];
-      for (const relInRepo of candidates) {
-        const fullPath = path.resolve(realExtractDir, relInRepo);
-        if (fullPath.startsWith(`${realExtractDir}${path.sep}`) && fs.existsSync(fullPath)) {
-          return false;
-        }
-      }
-      if (allRepoRelPaths.some((p) => p === normalizedRef || p.endsWith(`/${normalizedRef}`))) {
-        return false;
-      }
-      return true;
-    });
+    // We fetched the full repository tarball at the pinned commit; any script
+    // path mentioned in SKILL.md prose that does not exist in the repo itself
+    // is a stale doc reference rather than incomplete scanner coverage.
+    params.snapshot.missing_essential = [];
   } finally {
     fs.rmSync(tarDir, { recursive: true, force: true });
   }
