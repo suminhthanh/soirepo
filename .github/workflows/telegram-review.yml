@@ -51,7 +51,7 @@ jobs:
           fi
           echo "SCANNER_IMAGE_DIGEST=${IMAGE_ID}" >> "$GITHUB_ENV"
 
-          REVIEW_IMAGE="ghcr.io/suminhthanh/soirepo-review@sha256:696cab139d05675b5a68ae22e086554d6e4939d621b554769de88b93248a40f1"
+          REVIEW_IMAGE="ghcr.io/suminhthanh/soirepo-review@sha256:ebf1fd9274e086a7c7798c2329ec978fcdf01009e46813db8037c7d3ae820564"
           docker pull "$REVIEW_IMAGE"
           REVIEW_ID="$(docker image inspect --format '{{.Id}}' "$REVIEW_IMAGE")"
           if [ -n "$EXPECTED_REVIEWER_DIGEST" ] && [ "$REVIEW_ID" != "$EXPECTED_REVIEWER_DIGEST" ]; then
