@@ -178,12 +178,13 @@ async function handleLiveBadge(env: WorkerEnv, scopeId: string, request?: Reques
   const headCheck = repository ? await fetchGitHubHeadForBadge(env, repository, nowMs) : { status: "error" as const, checkedAtMs: nowMs };
   const remainingSec = Math.max(0, Math.floor((BADGE_HEAD_TTL_MS - (nowMs - headCheck.checkedAtMs)) / 1000));
 
+  const expectedPolicy = report.target.type === "repository" ? "repository-v1" : CURRENT_SKILL_POLICY;
   let effectiveStatus: string = report.verdict;
   if (!report.coverage.complete) {
     effectiveStatus = report.verdict === "BLOCKED" ? "BLOCKED" : "INCOMPLETE";
   } else if (headCheck.status !== "ok" || remainingSec === 0) {
     effectiveStatus = "UNKNOWN";
-  } else if (report.policy !== CURRENT_SKILL_POLICY || (headCheck.headCommit && commit && headCheck.headCommit !== commit.toLowerCase())) {
+  } else if (report.policy !== expectedPolicy || (headCheck.headCommit && commit && headCheck.headCommit !== commit.toLowerCase())) {
     effectiveStatus = "STALE";
   }
 
@@ -476,8 +477,23 @@ async function hasConsent(env: WorkerEnv, actor: string): Promise<boolean> {
 
 async function admitResolvedTarget(env: WorkerEnv, params: { eventId: string; payloadHash: string; actor: string; target: RuntimeGitHubTarget; focus: string; deliveryRef: string; now: Date; chatId: number; messageId: number; threadId?: number }): Promise<Record<string, unknown>> {
   const nowIso = params.now.toISOString(); const day = nowIso.slice(0, 10);
+  const targetKind = params.target.target_kind === "repository" ? "repository" : "skill";
   const scannerDigest = env.SCANNER_IMAGE_DIGEST ?? "unknown";
-  const analysisKey = crypto.createHash("sha256").update(`analysis-v1:${canonicalSerialize({ domain_id: "public", target_key: params.target.target_key, snapshot_hash: params.target.snapshot_hash, license_spdx: params.target.license_spdx, profile: "skill", policy_id: "skills-v1", policy_version: "1.0", engine_versions: { skillspector: `2.14.0:static-no-llm:${scannerDigest}`, cisco: `2.3.4:default-behavioral:${scannerDigest}` }, reviewer_model_revision: env.AI_MODEL ?? "unknown", prompt_version: "prompt-v1", schema_version: "1.0" })}`).digest("hex");
+  const analysisKey = crypto.createHash("sha256").update(`analysis-v1:${canonicalSerialize({
+    domain_id: "public",
+    target_key: params.target.target_key,
+    snapshot_hash: params.target.snapshot_hash,
+    license_spdx: params.target.license_spdx,
+    profile: targetKind,
+    policy_id: targetKind === "repository" ? "repository-v1" : "skills-v1",
+    policy_version: targetKind === "repository" ? "1.0.0" : "1.0",
+    engine_versions: targetKind === "repository"
+      ? { "repo-inventory": "1.0.0:static" }
+      : { skillspector: `2.14.0:static-no-llm:${scannerDigest}`, cisco: `2.3.4:default-behavioral:${scannerDigest}` },
+    reviewer_model_revision: env.AI_MODEL ?? "unknown",
+    prompt_version: "prompt-v1",
+    schema_version: "1.0"
+  })}`).digest("hex");
   const dedupKey = crypto.createHash("sha256").update(`dedup-v1:${canonicalSerialize({ domain_id: "public", analysis_key: analysisKey })}`).digest("hex");
   const payloadHash = params.payloadHash;
   const requestId = `req_${crypto.randomBytes(12).toString("hex")}`; const workId = `work_${crypto.randomBytes(12).toString("hex")}`;
@@ -514,7 +530,7 @@ async function admitResolvedTarget(env: WorkerEnv, params: { eventId: string; pa
     : null;
   const contactRef = contact?.contact_id ?? null;
   await env.DB.batch([
-    env.DB.prepare("INSERT OR IGNORE INTO targets (domain_id, target_key, scope_id, repository_id, repository, kind, scope_path, commit_sha, base_commit, package_digest, license_state, created_at) VALUES ('public', ?, ?, ?, ?, 'skill', ?, ?, NULL, NULL, ?, ?)").bind(params.target.target_key, params.target.scope_id, params.target.repository_id, params.target.repository, params.target.scope_path, params.target.commit_sha, params.target.license_spdx, nowIso),
+    env.DB.prepare("INSERT OR IGNORE INTO targets (domain_id, target_key, scope_id, repository_id, repository, kind, scope_path, commit_sha, base_commit, package_digest, license_state, created_at) VALUES ('public', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)").bind(params.target.target_key, params.target.scope_id, params.target.repository_id, params.target.repository, targetKind, params.target.scope_path, params.target.commit_sha, params.target.license_spdx, nowIso),
     env.DB.prepare("INSERT OR IGNORE INTO snapshots (domain_id, snapshot_hash, target_key, file_count, total_bytes, created_at) VALUES ('public', ?, ?, ?, ?, ?)").bind(params.target.snapshot_hash, params.target.target_key, params.target.file_count, params.target.total_bytes, nowIso),
     ...(contact ? [env.DB.prepare("INSERT OR IGNORE INTO contacts (contact_id, domain_id, actor_key, channel, ciphertext, key_version, created_at, expires_at, purged_at) VALUES (?, 'public', ?, 'telegram', ?, 'k1', ?, ?, NULL)").bind(contact.contact_id, params.actor, contact.ciphertext, nowIso, new Date(params.now.getTime() + 24 * 3600 * 1000).toISOString())] : []),
     env.DB.prepare("INSERT OR IGNORE INTO works (work_id, domain_id, dedup_key, analysis_key, target_key, kind, state, priority, initiator_actor_key, due_at, attempt, max_attempts, generation, created_at, updated_at) SELECT ?, 'public', ?, ?, ?, 'skill_scan', 'queued', 1, ?, ?, 0, 3, 1, ?, ? WHERE NOT EXISTS (SELECT 1 FROM works WHERE domain_id = 'public' AND dedup_key = ? AND state IN ('queued', 'running', 'retry_wait', 'validating')) AND NOT EXISTS (SELECT 1 FROM works WHERE domain_id = 'public' AND initiator_actor_key = ? AND state IN ('queued', 'running', 'retry_wait', 'validating')) AND (SELECT COUNT(*) FROM quota_events WHERE domain_id = 'public' AND actor_key = ? AND utc_day = ? AND bucket = 'review' AND status IN ('reserved', 'consumed')) < ?").bind(workId, dedupKey, analysisKey, params.target.target_key, params.actor, nowIso, nowIso, nowIso, dedupKey, params.actor, params.actor, day, limit),

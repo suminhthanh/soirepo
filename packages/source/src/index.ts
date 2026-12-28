@@ -557,6 +557,7 @@ export interface GitHubResolvedTarget {
   scope_path: string;
   license_spdx: string;
   snapshot_hash: string;
+  kind?: "skill" | "repository";
 }
 
 interface GitHubTreeEntry {
@@ -888,6 +889,7 @@ export class GitHubSourceClient {
     limits?: Partial<SnapshotLimits>;
     contentMode?: "blobs" | "metadata";
     allowMultiSkillRoot?: boolean;
+    allowRepositoryFallback?: boolean;
   } = {}): Promise<{ snapshot: SkillSnapshot; target: GitHubResolvedTarget }> {
     const deadlineMs = Date.now() + this.timeoutMs;
     const limits: SnapshotLimits = { ...DEFAULT_SKILL_LIMITS, ...options.limits };
@@ -918,9 +920,15 @@ export class GitHubSourceClient {
     if (tree.truncated) throw new SourceError("GITHUB_TREE_TRUNCATED", "GitHub tree was truncated and cannot provide complete coverage");
     if (!Array.isArray(tree.tree) || tree.tree.some((entry) => !entry.path || !entry.type || !entry.sha)) throw new SourceError("TREE_INVALID", "Malformed GitHub tree");
     const skillPaths = discoverSkillPaths(tree.tree.filter((entry) => entry.type === "blob").map((entry) => entry.path!)).filter((dir) => scopePath === "." || dir === scopePath || dir.startsWith(`${scopePath}/`));
-    if (skillPaths.length === 0) throw new SourceError("NO_SKILL", "SKILL.md missing");
-    if (!options.allowMultiSkillRoot && skillPaths.length > 1 && (parsed.inputKind === "repo" || !skillPaths.includes(scopePath))) throw new SkillChoiceRequired(metadata.full_name, commit, skillPaths);
-    const selectedScopePath = options.allowMultiSkillRoot
+    let targetKind: "skill" | "repository" = "skill";
+    if (skillPaths.length === 0) {
+      if (!options.allowRepositoryFallback) {
+        throw new SourceError("NO_SKILL", "SKILL.md missing");
+      }
+      targetKind = "repository";
+    }
+    if (targetKind === "skill" && !options.allowMultiSkillRoot && skillPaths.length > 1 && (parsed.inputKind === "repo" || !skillPaths.includes(scopePath))) throw new SkillChoiceRequired(metadata.full_name, commit, skillPaths);
+    const selectedScopePath = targetKind === "repository" || options.allowMultiSkillRoot
       ? scopePath
       : skillPaths.includes(scopePath) ? scopePath : skillPaths[0]!;
     if (normalizePosixPath(selectedScopePath) !== selectedScopePath || selectedScopePath.length > 512 || /[?#]/.test(selectedScopePath)) throw new SourceError("UNSAFE_PATH", "Unsafe skill directory");
@@ -1046,8 +1054,8 @@ export class GitHubSourceClient {
       total_bytes: totalBytes,
       truncated,
       skipped_files,
-      missing_essential: findMissingReferencedScripts(files),
-      scope_id: computeScopeId({ domain_id, provider: "github", repository_id: String(metadata.id), kind: "skill", path: normalizePosixPath(selectedScopePath) }),
+      missing_essential: targetKind === "repository" ? [] : findMissingReferencedScripts(files),
+      scope_id: computeScopeId({ domain_id, provider: "github", repository_id: String(metadata.id), kind: targetKind, path: normalizePosixPath(selectedScopePath) }),
       target_key: "",
       snapshot_hash: computeSnapshotHash(files)
     };
@@ -1061,7 +1069,8 @@ export class GitHubSourceClient {
         commit_sha: commit,
         scope_path: snapshot.path,
         license_spdx,
-        snapshot_hash: snapshot.snapshot_hash
+        snapshot_hash: snapshot.snapshot_hash,
+        kind: targetKind
       }
     };
   }

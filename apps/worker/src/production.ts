@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { assemblePublicReport } from "@soirepo/reports";
+import { analyzeRepositorySnapshot } from "@soirepo/profile-repository";
 import { loadSkillsPolicy } from "@soirepo/policy";
 import { buildEvidenceBundle, createFetchProviderTransport, reviewEvidence, validateReviewCitations, AiBudgetLedger, type RedactedEvidenceBundle, type ReviewerProviderId } from "@soirepo/review";
 import { normalizeAndDedupeFindings, runExternalEngine } from "@soirepo/scanners";
@@ -198,14 +199,16 @@ function scannerSummary(summary: PublicEngineSummaryV1, snapshot: Awaited<Return
 export function createProductionExecutor(config: ProductionWorkerConfig) {
   if (!/^sha256:[a-f0-9]{64}$/.test(config.scannerImageDigest)) throw new Error("SCANNER_IMAGE_DIGEST_REQUIRED");
   return async (lease: WorkerLease, attemptDir: string, signal: AbortSignal): Promise<WorkerExecutionOutcome> => {
-    if (!lease.spec || lease.spec.target_kind !== "skill") return { outcome: "failed", error_code: "UNSUPPORTED_TARGET_KIND" };
+    if (!lease.spec || (lease.spec.target_kind !== "skill" && lease.spec.target_kind !== "repository")) return { outcome: "failed", error_code: "UNSUPPORTED_TARGET_KIND" };
     if (signal.aborted) return { outcome: "failed", error_code: "CANCELED_BEFORE_FETCH" };
+    const isRepo = lease.spec.target_kind === "repository";
     const parsed = parseGitHubSkillInput(`https://github.com/${lease.spec.repository}/tree/${lease.spec.commit_sha}/${lease.spec.scope_path === "." ? "" : lease.spec.scope_path}`);
     const source = new GitHubSourceClient({ token: config.githubToken, timeoutMs: 60_000 });
     const { snapshot } = await source.fetchSkillSnapshot(parsed, {
       domain_id: lease.spec.domain_id,
       contentMode: "metadata",
-      ...(lease.spec.scope_path === "." ? { allowMultiSkillRoot: true } : {})
+      ...(lease.spec.scope_path === "." ? { allowMultiSkillRoot: true } : {}),
+      ...(isRepo ? { allowRepositoryFallback: true } : {})
     });
     if (snapshot.commit !== lease.spec.commit_sha || snapshot.scope_id !== lease.spec.scope_id || snapshot.target_key !== lease.spec.target_key || snapshot.snapshot_hash !== lease.spec.snapshot_hash) {
       return { outcome: "failed", error_code: "FETCHED_SNAPSHOT_BINDING_MISMATCH" };
@@ -218,6 +221,63 @@ export function createProductionExecutor(config: ProductionWorkerConfig) {
       attemptDir,
       snapshot
     });
+
+    if (isRepo) {
+      const repoFiles = snapshot.files.map((f) => {
+        const text = typeof f.content === "string" && Buffer.byteLength(f.content, "utf8") === f.size ? f.content : undefined;
+        return text !== undefined ? { path: f.path, size: f.size, content: text } : { path: f.path, size: f.size };
+      });
+      const analyzed = analyzeRepositorySnapshot({
+        domain_id: lease.spec.domain_id,
+        repository_id: snapshot.repository_id,
+        repository: snapshot.repository,
+        commit: snapshot.commit,
+        path: snapshot.path,
+        visibility: "public",
+        github_spdx: snapshot.license_spdx,
+        files: repoFiles,
+        tree_truncated: snapshot.truncated,
+        total_known_files: snapshot.files.length + snapshot.skipped_files.length
+      });
+      const evidence = buildEvidenceBundle({
+        snapshot,
+        engines: analyzed.report.engines,
+        findings: analyzed.report.findings
+      });
+      const provider = config.aiProvider ?? "openai_responses";
+      let review: Awaited<ReturnType<typeof reviewEvidence>> | undefined;
+      if (config.aiApiKey && config.aiGatewayBaseUrl && config.aiModel && config.aiInputMicroUsdPer1k !== undefined && config.aiOutputMicroUsdPer1k !== undefined) {
+        if (config.reviewerImageDigest && /^sha256:[a-f0-9]{64}$/.test(config.reviewerImageDigest)) {
+          const cliProvider = config.aiProvider === "claude_cli" || config.aiProvider === "codex_cli"
+            ? config.aiProvider
+            : selectCliProviderForModel(config.aiModel);
+          review = await runDockerCliReview({
+            imageDigest: config.reviewerImageDigest,
+            attemptDir,
+            bundle: evidence,
+            model: config.aiModel,
+            apiKey: config.aiApiKey,
+            gatewayBaseUrl: config.aiGatewayBaseUrl,
+            cliProvider,
+            locale: "vi",
+            timeoutMs: 480_000
+          });
+        } else {
+          const budget = new AiBudgetLedger(config.dailyBudgetUsd ?? 0);
+          budget.registerPrice(provider, config.aiModel, { input_microusd_per_1k: config.aiInputMicroUsdPer1k, output_microusd_per_1k: config.aiOutputMicroUsdPer1k });
+          review = await reviewEvidence(evidence, { provider, model: config.aiModel, locale: "vi", apiKey: config.aiApiKey, gatewayUrl: `${config.aiGatewayBaseUrl.replace(/\/$/, "")}/responses`, allowedGatewayOrigins: [new URL(config.aiGatewayBaseUrl).origin], transport: createFetchProviderTransport({ endpoint: `${config.aiGatewayBaseUrl.replace(/\/$/, "")}/responses`, apiKey: config.aiApiKey, allowedGatewayOrigins: [new URL(config.aiGatewayBaseUrl).origin] }), budget, reservationId: `ai_${lease.work_id}_${lease.generation}`, utcDay: new Date().toISOString().slice(0, 10), maxInputTokens: 16_000, maxOutputTokens: 3_000, timeoutMs: 180_000 });
+        }
+      }
+      const finalReview = review && review.status === "ok" ? review : analyzed.report.review;
+      const report: PublicReportV1 = {
+        ...analyzed.report,
+        analysis_key: lease.spec.analysis_key,
+        snapshot_hash: snapshot.snapshot_hash,
+        evidence_hash: evidence.evidence_hash,
+        review: finalReview
+      };
+      return { outcome: "ready", report };
+    }
     const hasRootSkillMd = fs.existsSync(path.join(attemptDir, "SKILL.md"));
     const ciscoCommand = hasRootSkillMd
       ? ["skill-scanner", "scan", "/workspace", "--use-behavioral", "--format", "json"]

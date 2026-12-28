@@ -307,4 +307,41 @@ describe("P2 Batch 2 Cloudflare Worker production hardening", () => {
     expect(retry).toHaveBeenCalledTimes(1);
     expect(ack).not.toHaveBeenCalled();
   });
+
+  it("allows reviewing any public GitHub repository without SKILL.md via repository fallback", async () => {
+    const { resolveGitHubSkillTarget } = await import("../../apps/gateway/src/github-runtime.js");
+    const repoSha = "c".repeat(40);
+    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/repos/acme/plain-repo")) {
+        return new Response(
+          JSON.stringify({ id: 55501, full_name: "acme/plain-repo", private: false, visibility: "public", default_branch: "main", license: { spdx_id: "MIT" } }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("/commits/main")) {
+        return new Response(JSON.stringify({ sha: repoSha }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.includes(`/git/trees/${repoSha}`)) {
+        return new Response(
+          JSON.stringify({
+            truncated: false,
+            tree: [
+              { path: "README.md", type: "blob", mode: "100644", sha: "1".repeat(40), size: 120 },
+              { path: "package.json", type: "blob", mode: "100644", sha: "2".repeat(40), size: 240 }
+            ]
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    });
+
+    const target = await resolveGitHubSkillTarget("https://github.com/acme/plain-repo", { fetchImpl: mockFetch as unknown as typeof fetch });
+    expect(target.target_kind).toBe("repository");
+    expect(target.repository).toBe("acme/plain-repo");
+    expect(target.commit_sha).toBe(repoSha);
+    expect(target.scope_path).toBe(".");
+    expect(target.file_count).toBe(2);
+  });
 });
