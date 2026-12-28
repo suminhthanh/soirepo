@@ -39,6 +39,7 @@ jobs:
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           EXPECTED_SCANNER_DIGEST: ${{ vars.SCANNER_IMAGE_DIGEST }}
+          EXPECTED_REVIEWER_DIGEST: ${{ vars.REVIEWER_IMAGE_DIGEST }}
         run: |
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           SCAN_IMAGE="ghcr.io/suminhthanh/soirepo-scan@sha256:86b46694eec8922c6eccf0a28753db1425c9f0511300dd2f549e7eacf6d4fc25"
@@ -50,9 +51,13 @@ jobs:
           fi
           echo "SCANNER_IMAGE_DIGEST=${IMAGE_ID}" >> "$GITHUB_ENV"
 
-          REVIEW_IMAGE="ghcr.io/suminhthanh/soirepo-review:latest"
+          REVIEW_IMAGE="ghcr.io/suminhthanh/soirepo-review@sha256:696cab139d05675b5a68ae22e086554d6e4939d621b554769de88b93248a40f1"
           docker pull "$REVIEW_IMAGE"
           REVIEW_ID="$(docker image inspect --format '{{.Id}}' "$REVIEW_IMAGE")"
+          if [ -n "$EXPECTED_REVIEWER_DIGEST" ] && [ "$REVIEW_ID" != "$EXPECTED_REVIEWER_DIGEST" ]; then
+            echo "Reviewer image digest mismatch: expected=$EXPECTED_REVIEWER_DIGEST actual=$REVIEW_ID" >&2
+            exit 1
+          fi
           echo "REVIEWER_IMAGE_DIGEST=${REVIEW_ID}" >> "$GITHUB_ENV"
       - name: Process queued Telegram review jobs
         env:

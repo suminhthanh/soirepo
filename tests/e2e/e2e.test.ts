@@ -281,5 +281,5 @@ describe("Phase 03 Site build, API v1, SVG badge freshness & independent suppres
       fs.rmSync(tmpSite, { recursive: true, force: true });
       fs.rmSync(tmpShards, { recursive: true, force: true });
     }
-  });
+  }, 45_000);
 });

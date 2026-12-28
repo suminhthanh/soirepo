@@ -63,5 +63,17 @@ describe("Phase 03 GitHub Actions workflow security invariants (03.3a, T12)", ()
 
     const prChecks = fs.readFileSync(path.join(WORKFLOWS_DIR, "pr-checks.yml"), "utf8");
     expect(prChecks).toContain("Signed-off-by:");
+    expect(prChecks).toContain("push:");
+    expect(prChecks).toContain("actionlint");
+    expect(prChecks).toContain("pnpm build:site");
+
+    const telegramReview = fs.readFileSync(path.join(WORKFLOWS_DIR, "telegram-review.yml"), "utf8");
+    expect(telegramReview).not.toContain(":latest");
+    expect(telegramReview).toMatch(/soirepo-scan@sha256:[a-f0-9]{64}/);
+    expect(telegramReview).toMatch(/soirepo-review@sha256:[a-f0-9]{64}/);
+
+    const reviewDockerfile = fs.readFileSync(path.resolve(process.cwd(), "containers/review/Dockerfile"), "utf8");
+    expect(reviewDockerfile).toMatch(/@openai\/codex@\d+\.\d+\.\d+/);
+    expect(reviewDockerfile).toMatch(/@anthropic-ai\/claude-code@\d+\.\d+\.\d+/);
   });
 });

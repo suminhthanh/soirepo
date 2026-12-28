@@ -164,7 +164,7 @@ function mapExternalFindingCategory(raw: unknown): FindingCategory | undefined {
   if (/(network|url|http|ssrf|egress|socket|dns|recon)/.test(normalized)) return "network";
   if (/(obfusc|stego|unicode|encode|base64|hidden|evasion|bypass|tamper)/.test(normalized)) return "obfuscation";
   if (/(policy|permission|tool|autonomy|agency|privilege|resource|mismatch|manifest|scope|plugin|consumption|denial|output)/.test(normalized)) return "permission_transparency";
-  return "permission_transparency";
+  return undefined;
 }
 
 function parseExternalEngineOutput(engine: EngineId, stdout: string): RawEngineFinding[] {

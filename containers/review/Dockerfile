@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && rm -rf /var/lib/apt/lists/* \
     && groupadd -g 65532 soirepo \
     && useradd -u 65532 -g 65532 -m -s /usr/sbin/nologin soirepo \
-    && npm install -g @openai/codex @anthropic-ai/claude-code \
+    && npm install -g @openai/codex@0.180.0 @anthropic-ai/claude-code@2.1.358 \
     && npm cache clean --force
 
 COPY containers/review/run-review.mjs /opt/soirepo/run-review.mjs
