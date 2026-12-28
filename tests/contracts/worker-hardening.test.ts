@@ -160,9 +160,17 @@ describe("P2 Batch 2 Cloudflare Worker production hardening", () => {
     expect(freshBadge.status).toBe(200);
     expect(freshBadge.headers.get("content-type")).toContain("image/svg+xml");
     expect(freshBadge.headers.get("x-soirepo-badge-status")).toBe("LOW_RISK");
+    expect(freshBadge.headers.get("etag")).toBeTruthy();
     expect(freshBadge.headers.get("cache-control")).toMatch(/max-age=\d+/);
     expect(freshBadge.headers.get("cache-control")).not.toContain("stale-if-error");
     expect(freshBadge.headers.get("cache-control")).not.toContain("immutable");
+    const freshEtag = freshBadge.headers.get("etag")!;
+    const notModifiedBadge = await worker.fetch(
+      new Request("https://soirepo.zerobin.cc/api/v1/badges/abcdef1234567890.svg", { headers: { "If-None-Match": freshEtag } }),
+      env
+    );
+    expect(notModifiedBadge.status).toBe(304);
+    expect(notModifiedBadge.headers.get("etag")).toBe(freshEtag);
     const freshSvg = await freshBadge.text();
     expect(freshSvg).toContain("LOW_RISK");
     expect(freshSvg).toContain("#15803d");
@@ -278,8 +286,25 @@ describe("P2 Batch 2 Cloudflare Worker production hardening", () => {
     expect((await worker.fetch(new Request("https://soirepo.zerobin.cc/api/v1/reports/r_prod_live_0001.json"), env)).status).toBe(410);
     expect((await worker.fetch(new Request("https://soirepo.zerobin.cc/api/v1/badges/abcdef1234567890.svg"), env)).status).toBe(410);
 
-    // Verify audit_events row was recorded
+    // Verify audit_events row was recorded exactly once
     const auditCount = shim.raw.prepare("SELECT COUNT(*) AS cnt FROM audit_events WHERE action = 'github.webhook.repository'").get() as { cnt: number };
     expect(auditCount.cnt).toBe(1);
+
+    // Queue consumer retries (never acks) when Telegram delivery fails
+    shim.raw
+      .prepare(
+        "INSERT INTO works (work_id, domain_id, dedup_key, analysis_key, target_key, kind, state, priority, initiator_actor_key, due_at, attempt, max_attempts, generation, result_report_id, created_at, updated_at) VALUES ('work_q1', 'public', 'dk1', ?, 'tk1', 'skill_scan', 'ready', 1, 'v1_actor', '2026-12-28T00:00:00Z', 1, 3, 2, ?, '2026-12-28T00:00:00Z', '2026-12-28T00:00:00Z')"
+      )
+      .run(SAMPLE_REPORT.analysis_key!, SAMPLE_REPORT.report_id);
+    shim.raw
+      .prepare(
+        "INSERT INTO subscriptions (subscription_id, domain_id, work_id, actor_key, is_initiator, delivery_ref, focus, request_id, state, created_at) VALUES ('sub_q1', 'public', 'work_q1', 'v1_actor', 1, NULL, 'summary', 'req_q1', 'active', '2026-12-28T00:00:00Z')"
+      )
+      .run();
+    const ack = vi.fn();
+    const retry = vi.fn();
+    await worker.queue({ messages: [{ body: { event_key: "evt_q1", event_type: "work.ready", work_id: "work_q1" }, ack, retry }] }, env);
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(ack).not.toHaveBeenCalled();
   });
 });

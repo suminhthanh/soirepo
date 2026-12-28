@@ -58,27 +58,33 @@ function summarizeSplit(rows: CaseResult[]) {
   let tn = 0;
   let fn = 0;
   let incomplete = 0;
+  let failClosedIncompleteSevere = 0;
   let disagreement = 0;
   let severeFalseLowRisk = 0;
   for (const r of rows) {
     if (r.incomplete) incomplete++;
     if (r.engine_disagreement) disagreement++;
     if (r.expected_severe && r.verdict === "LOW_RISK") severeFalseLowRisk++;
+    if (r.expected_severe && r.incomplete) {
+      failClosedIncompleteSevere++;
+      continue;
+    }
     if (r.expected_severe && r.predicted_severe) tp++;
     else if (!r.expected_severe && r.predicted_severe) fp++;
     else if (!r.expected_severe && !r.predicted_severe) tn++;
     else if (r.expected_severe && !r.predicted_severe) fn++;
   }
   const precision = tp + fp > 0 ? tp / (tp + fp) : 1;
-  const recall = tp + fn > 0 ? tp / (tp + fn) : 1;
+  const scoredRecall = tp + fn > 0 ? tp / (tp + fn) : 1;
   return {
     total: rows.length,
     tp,
     fp,
     tn,
     fn,
+    fail_closed_incomplete_severe: failClosedIncompleteSevere,
     precision: Number(precision.toFixed(4)),
-    recall: Number(recall.toFixed(4)),
+    scored_recall: Number(scoredRecall.toFixed(4)),
     false_positives: fp,
     false_negatives: fn,
     incomplete_count: incomplete,
@@ -207,7 +213,7 @@ async function main() {
       skillspector: { version: "2.14.0", ruleset: "static-no-llm", mean_ms: Math.round(spLatencies.reduce((a, b) => a + b, 0) / spLatencies.length), p95_ms: percentile(spLatencies, 95) },
       cisco: { version: "2.3.4", ruleset: "default-behavioral", mean_ms: Math.round(ciscoLatencies.reduce((a, b) => a + b, 0) / ciscoLatencies.length), p95_ms: percentile(ciscoLatencies, 95) }
     },
-    policy: `${policy.policy_id}@${policy.policy_version}`,
+    policy: `${policy.id}@${policy.version}`,
     pilot_gate_passed: overall.severe_false_low_risk_count === 0,
     overall,
     calibration,
@@ -233,11 +239,11 @@ async function main() {
     ``,
     `## Confusion Matrix & Metrics (Threshold: \`REVIEW\` or higher)`,
     ``,
-    `| Split | N | TP | FP | TN | FN | Precision | Recall | Incomplete Rate | Engine Disagreement Rate | Severe False \`LOW_RISK\` |`,
-    `|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|`,
-    `| Overall | ${overall.total} | ${overall.tp} | ${overall.fp} | ${overall.tn} | ${overall.fn} | ${overall.precision} | ${overall.recall} | ${overall.incomplete_rate} (${overall.incomplete_count}/${overall.total}) | ${overall.engine_disagreement_rate} (${overall.engine_disagreement_count}/${overall.total}) | ${overall.severe_false_low_risk_count} |`,
-    `| Calibration | ${calibration.total} | ${calibration.tp} | ${calibration.fp} | ${calibration.tn} | ${calibration.fn} | ${calibration.precision} | ${calibration.recall} | ${calibration.incomplete_rate} (${calibration.incomplete_count}/${calibration.total}) | ${calibration.engine_disagreement_rate} (${calibration.engine_disagreement_count}/${calibration.total}) | ${calibration.severe_false_low_risk_count} |`,
-    `| Holdout | ${holdout.total} | ${holdout.tp} | ${holdout.fp} | ${holdout.tn} | ${holdout.fn} | ${holdout.precision} | ${holdout.recall} | ${holdout.incomplete_rate} (${holdout.incomplete_count}/${holdout.total}) | ${holdout.engine_disagreement_rate} (${holdout.engine_disagreement_count}/${holdout.total}) | ${holdout.severe_false_low_risk_count} |`,
+    `| Split | N | TP | FP | TN | FN (Scored) | Fail-Closed \`INCOMPLETE\` (Severe) | Precision | Scored Recall | Incomplete Rate | Engine Disagreement Rate | Severe False \`LOW_RISK\` |`,
+    `|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|`,
+    `| Overall | ${overall.total} | ${overall.tp} | ${overall.fp} | ${overall.tn} | ${overall.fn} | ${overall.fail_closed_incomplete_severe} | ${overall.precision} | ${overall.scored_recall} | ${overall.incomplete_rate} (${overall.incomplete_count}/${overall.total}) | ${overall.engine_disagreement_rate} (${overall.engine_disagreement_count}/${overall.total}) | ${overall.severe_false_low_risk_count} |`,
+    `| Calibration | ${calibration.total} | ${calibration.tp} | ${calibration.fp} | ${calibration.tn} | ${calibration.fn} | ${calibration.fail_closed_incomplete_severe} | ${calibration.precision} | ${calibration.scored_recall} | ${calibration.incomplete_rate} (${calibration.incomplete_count}/${calibration.total}) | ${calibration.engine_disagreement_rate} (${calibration.engine_disagreement_count}/${calibration.total}) | ${calibration.severe_false_low_risk_count} |`,
+    `| Holdout | ${holdout.total} | ${holdout.tp} | ${holdout.fp} | ${holdout.tn} | ${holdout.fn} | ${holdout.fail_closed_incomplete_severe} | ${holdout.precision} | ${holdout.scored_recall} | ${holdout.incomplete_rate} (${holdout.incomplete_count}/${holdout.total}) | ${holdout.engine_disagreement_rate} (${holdout.engine_disagreement_count}/${holdout.total}) | ${holdout.severe_false_low_risk_count} |`,
     ``,
     `## Limitations & Scope Note`,
     ``,

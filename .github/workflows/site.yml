@@ -69,4 +69,4 @@ jobs:
             echo "Missing Cloudflare Pages deployment credentials" >&2
             exit 1
           fi
-          pnpm dlx wrangler@4.59.2 pages deploy apps/site/dist --project-name=soirepo-site --branch=main
+          pnpm exec wrangler pages deploy apps/site/dist --project-name=soirepo-site --branch=main

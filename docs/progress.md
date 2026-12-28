@@ -183,3 +183,11 @@ Completed all remaining **Group A (local)** items in `plan.md` across Phases 01â
   - Added `docs/adr/0006-no-self-hosted-and-readonly-reviewer.md` documenting replacement of `03.4` self-hosted runners with GitHub-hosted Actions + Cloudflare and the read-only pinned reviewer CLI container.
   - Updated `README.md`, `plan.md` (strictly reconciled checkboxes), and `docs/progress.md`.
 - **Residual operator action**: Because `workers_dev` is now `false` and the rotated `@SoiRepoBot` token is not stored in local `.env`, verify/update the Telegram BotFather webhook URL to `https://soirepo.zerobin.cc/hooks/telegram` with the rotated `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET`.
+- **Codex Sol 6.2 Review & Neon Remediation (2026-12-28)**:
+  - Reviewed `a3ecb4f..HEAD` via `codex exec --sandbox read-only` (`gpt-6.2-sol`). Remediated all P1 and P2 findings:
+    1. Replaced `--dangerously-bypass-approvals-and-sandbox` with `--sandbox read-only` in `containers/review/run-review.mjs` and documented reviewer network/tool-free default in `docs/adr/0006-no-self-hosted-and-readonly-reviewer.md`.
+    2. Fixed Cloudflare Queue consumer (`apps/gateway/src/worker.ts`) to call `message.retry?.()` instead of `message.ack()` when `deliverReadyReport` fails.
+    3. Hardened `/hooks/github` (`apps/gateway/src/worker.ts`): atomic deterministic `audit_id` with `INSERT OR IGNORE` (concurrent replay-safe), and stopped advancing `publications.state = 'published'` from `workflow_run` webhooks without manifest digest verification (records verified `main` + `.github/workflows/release.yml` audit event only).
+    4. Pinned `wrangler@4.59.2` in `package.json` + `pnpm-lock.yaml` and switched `.github/workflows/site.yml` from `pnpm dlx` to lockfile-verified `pnpm exec wrangler`.
+    5. Added client-facing `ETag` + `If-None-Match` â†’ `304 Not Modified` support to live `/api/v1/badges/:scope.svg`.
+    6. Fixed `policy.id`/`policy.version` (`skills-v1@1.0`) and separated `fail_closed_incomplete_severe` from scored false negatives in `scripts/run-container-benchmark.ts` and `docs/verification/benchmark-60-2026-12-28/{report.md,results.json}` (Precision `1.0000`, Scored Recall `1.0000`, 12/30 severe failed closed as `INCOMPLETE`, 0/30 labeled `LOW_RISK`).

@@ -134,7 +134,7 @@ async function fetchGitHubHeadForBadge(env: WorkerEnv, repository: string, nowMs
   return task;
 }
 
-async function handleLiveBadge(env: WorkerEnv, scopeId: string): Promise<Response> {
+async function handleLiveBadge(env: WorkerEnv, scopeId: string, request?: Request): Promise<Response> {
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(scopeId)) {
     return new Response(renderBadgeSvg("SoiSkill: UNKNOWN", BADGE_COLORS.UNKNOWN!), {
       status: 200,
@@ -190,20 +190,24 @@ async function handleLiveBadge(env: WorkerEnv, scopeId: string): Promise<Respons
   const color = BADGE_COLORS[effectiveStatus] ?? "#6b7280";
   const verifiedAt = new Date(headCheck.checkedAtMs).toISOString();
   const label = `SoiSkill: ${effectiveStatus} · ${shortSha} · ${dateStr}`;
+  const svg = renderBadgeSvg(label, color);
+  const etag = `"${sha256Hex(svg).slice(0, 24)}"`;
   const cacheControl = effectiveStatus === "UNKNOWN" || remainingSec === 0
     ? "no-store"
     : `public, max-age=${Math.min(remainingSec, 900)}, must-revalidate`;
 
-  return new Response(renderBadgeSvg(label, color), {
-    status: 200,
-    headers: {
-      "Content-Type": "image/svg+xml; charset=utf-8",
-      "Cache-Control": cacheControl,
-      "X-Content-Type-Options": "nosniff",
-      "X-SoiRepo-Badge-Status": effectiveStatus,
-      "X-SoiRepo-Verified-At": verifiedAt
-    }
-  });
+  const responseHeaders: Record<string, string> = {
+    "Content-Type": "image/svg+xml; charset=utf-8",
+    "Cache-Control": cacheControl,
+    ETag: etag,
+    "X-Content-Type-Options": "nosniff",
+    "X-SoiRepo-Badge-Status": effectiveStatus,
+    "X-SoiRepo-Verified-At": verifiedAt
+  };
+  if (request && request.headers.get("if-none-match") === etag) {
+    return new Response(null, { status: 304, headers: responseHeaders });
+  }
+  return new Response(svg, { status: 200, headers: responseHeaders });
 }
 
 async function handleGitHubWebhook(env: WorkerEnv, request: Request): Promise<Response> {
@@ -239,8 +243,8 @@ async function handleGitHubWebhook(env: WorkerEnv, request: Request): Promise<Re
   const action = typeof payload.action === "string" ? payload.action : undefined;
   const senderObj = payload.sender && typeof payload.sender === "object" ? payload.sender as Record<string, unknown> : null;
   const actorRef = repoFullName ?? (typeof senderObj?.login === "string" ? senderObj.login : "github");
-  const requestId = `gh_${crypto.randomBytes(10).toString("hex")}`;
-  const auditId = `aud_${crypto.randomBytes(10).toString("hex")}`;
+  const requestId = `gh_${sha256Hex(deliveryId).slice(0, 20)}`;
+  const auditId = `aud_gh_${sha256Hex(deliveryId).slice(0, 20)}`;
   const responseBody = { ok: true, delivery_id: deliveryId, event: eventName, ...(action ? { action } : {}) };
 
   const statements: D1PreparedStatementLike[] = [
@@ -248,7 +252,7 @@ async function handleGitHubWebhook(env: WorkerEnv, request: Request): Promise<Re
       "INSERT OR IGNORE INTO inbox (domain_id, channel, event_id, payload_hash, received_at, request_id, http_status, outcome, response_json, expires_at) VALUES ('public', 'github', ?, ?, ?, ?, 200, 'cache_hit', ?, ?)"
     ).bind(deliveryId, payloadHash, nowIso, requestId, JSON.stringify(responseBody), new Date(now.getTime() + 48 * 3600 * 1000).toISOString()),
     env.DB.prepare(
-      "INSERT INTO audit_events (audit_id, domain_id, actor_ref, action, decision, reason_code, recorded_at) VALUES (?, 'public', ?, ?, ?, ?, ?)"
+      "INSERT OR IGNORE INTO audit_events (audit_id, domain_id, actor_ref, action, decision, reason_code, recorded_at) VALUES (?, 'public', ?, ?, ?, ?, ?)"
     ).bind(auditId, actorRef, `github.webhook.${eventName}`, action ?? "received", deliveryId, nowIso)
   ];
 
@@ -262,17 +266,19 @@ async function handleGitHubWebhook(env: WorkerEnv, request: Request): Promise<Re
     );
   }
 
-  // Record CI workflow_run completion for our public repository and reconcile pending publications
+  // Record verified release workflow_run audit trail only (never advance publications.state without manifest digest reconciliation)
   if (eventName === "workflow_run" && repoFullName === (env.PUBLIC_REPOSITORY ?? "suminhthanh/soirepo")) {
     const runObj = payload.workflow_run && typeof payload.workflow_run === "object" ? payload.workflow_run as Record<string, unknown> : null;
     const conclusion = typeof runObj?.conclusion === "string" ? runObj.conclusion : undefined;
-    const headSha = typeof runObj?.head_sha === "string" && /^[a-f0-9]{40}$/i.test(runObj.head_sha) ? runObj.head_sha : undefined;
-    const wfName = typeof runObj?.name === "string" ? runObj.name : undefined;
-    if (action === "completed" && conclusion === "success" && headSha && wfName === "Registry Release") {
+    const headBranch = typeof runObj?.head_branch === "string" ? runObj.head_branch : undefined;
+    const wfPath = typeof runObj?.path === "string" ? runObj.path : undefined;
+    const runId = typeof runObj?.id === "number" && Number.isSafeInteger(runObj.id) ? runObj.id : undefined;
+    if (action === "completed" && headBranch === "main" && wfPath === ".github/workflows/release.yml" && runId !== undefined) {
+      const wfAuditId = `aud_wf_${sha256Hex(`${deliveryId}:${runId}`).slice(0, 20)}`;
       statements.push(
         env.DB.prepare(
-          "UPDATE publications SET state = 'published', updated_at = ? WHERE domain_id = 'public' AND git_sha = ? AND state = 'pending'"
-        ).bind(nowIso, headSha)
+          "INSERT OR IGNORE INTO audit_events (audit_id, domain_id, actor_ref, action, decision, reason_code, recorded_at) VALUES (?, 'public', ?, 'github.release_workflow_completed', ?, ?, ?)"
+        ).bind(wfAuditId, repoFullName, conclusion ?? "unknown", `run:${runId}`, nowIso)
       );
     }
   }
@@ -720,7 +726,7 @@ export default {
     if (request.method === "GET" && url.pathname.startsWith("/status/")) { const token = url.pathname.slice("/status/".length); if (!/^[A-Za-z0-9_-]{16,128}$/.test(token)) return jsonResponse(404, { error: "STATUS_NOT_FOUND" }, { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" }); const row = await env.DB.prepare("SELECT s.work_id, w.state, w.kind, w.updated_at FROM subscriptions s JOIN works w ON w.domain_id = s.domain_id AND w.work_id = s.work_id WHERE s.request_id = ? LIMIT 1").bind(token).first<{ work_id: string; state: string; kind: string; updated_at: string }>(); if (!row) return jsonResponse(404, { error: "STATUS_NOT_FOUND" }, { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" }); return jsonResponse(200, row, { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" }); }
     if (request.method === "GET" && url.pathname.startsWith("/api/v1/badges/") && url.pathname.endsWith(".svg")) {
       const scopeId = url.pathname.slice("/api/v1/badges/".length, -".svg".length);
-      return handleLiveBadge(env, scopeId);
+      return handleLiveBadge(env, scopeId, request);
     }
     if (request.method === "GET" && url.pathname.startsWith("/api/v1/reports/") && url.pathname.endsWith(".json")) {
       const reportId = url.pathname.slice("/api/v1/reports/".length, -".json".length);
@@ -799,7 +805,7 @@ export default {
     if (request.method === "POST" && url.pathname === "/hooks/github") return handleGitHubWebhook(env, request);
     return jsonResponse(404, { error: "NOT_FOUND" });
   },
-  async queue(batch: { messages: Array<{ body: unknown; ack(): void }> }, env: WorkerEnv): Promise<void> {
+  async queue(batch: { messages: Array<{ body: unknown; ack(): void; retry?: () => void }> }, env: WorkerEnv): Promise<void> {
     const now = new Date().toISOString();
     for (const message of batch.messages) {
       const body = message.body as { event_key?: string; event_type?: string; work_id?: string } | null;
@@ -808,7 +814,18 @@ export default {
         const reportRow = await env.DB.prepare("SELECT report_json FROM reports WHERE report_id = (SELECT result_report_id FROM works WHERE work_id = ?)").bind(body.work_id).first<{ report_json: string }>();
         const report = reportRow ? parseObject(reportRow.report_json) : null;
         const check = validatePublicReportForWorker(report);
-        if (check.valid && check.report && await deliverReadyReport(env, body.work_id, check.report) && body.event_key) await env.DB.prepare("UPDATE outbox SET delivered_at = ? WHERE event_key = ? AND delivered_at IS NULL").bind(new Date().toISOString(), body.event_key).run();
+        if (!check.valid || !check.report) {
+          message.ack();
+          continue;
+        }
+        const delivered = await deliverReadyReport(env, body.work_id, check.report);
+        if (!delivered) {
+          message.retry?.();
+          continue;
+        }
+        if (body.event_key) {
+          await env.DB.prepare("UPDATE outbox SET delivered_at = ? WHERE event_key = ? AND delivered_at IS NULL").bind(new Date().toISOString(), body.event_key).run();
+        }
       }
       message.ack();
     }
