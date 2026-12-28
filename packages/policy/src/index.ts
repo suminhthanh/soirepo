@@ -114,15 +114,18 @@ export function evaluateSkillPolicy(input: PolicyEvaluationInput): PolicyEvaluat
     limitations.push(`Có ${input.coverage.skipped} tệp bị bỏ qua trong phạm vi phân tích.`);
   }
 
+  const clipLimitation = (text: string, max = 480): string =>
+    text.length <= max ? text : `${text.slice(0, max - 3)}...`;
+
   const missingEssential = input.coverage.missing_essential ?? [];
   if (missingEssential.length > 0) {
-    limitations.push(`Thiếu tệp/script thiết yếu được tham chiếu: ${missingEssential.join(", ")}.`);
+    limitations.push(clipLimitation(`Thiếu tệp/script thiết yếu được tham chiếu: ${missingEssential.join(", ")}.`));
   }
 
   const aiValid = review.status === "ok";
   if (!aiValid) {
     limitations.push(
-      `Bước đánh giá AI chưa hợp lệ (${review.status}${review.reason ? `: ${review.reason}` : ""}).`
+      clipLimitation(`Bước đánh giá AI chưa hợp lệ (${review.status}${review.reason ? `: ${review.reason}` : ""}).`)
     );
   }
 

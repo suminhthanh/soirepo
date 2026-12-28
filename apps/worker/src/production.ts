@@ -111,17 +111,18 @@ function runDockerCliReview(params: {
           ? rawParsed.evidence_ids.filter((id): id is string => typeof id === "string")
           : [];
         const validIds = rawIds.filter((id) => allowedIds.has(id));
+        const clip = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max - 3)}...`);
         const candidate: ReviewV1 = {
           status: "ok",
           locale: params.locale,
           model_revision: params.model,
-          ...(summary ? { summary } : {}),
-          ...(Array.isArray(rawParsed.capabilities) ? { capabilities: rawParsed.capabilities.filter((x): x is string => typeof x === "string") } : {}),
-          ...(Array.isArray(rawParsed.inferred_permissions) ? { inferred_permissions: rawParsed.inferred_permissions.filter((x): x is string => typeof x === "string") } : {}),
-          ...(typeof rawParsed.explanation === "string" ? { explanation: rawParsed.explanation } : {}),
+          ...(summary ? { summary: clip(summary, 2000) } : {}),
+          ...(Array.isArray(rawParsed.capabilities) ? { capabilities: rawParsed.capabilities.filter((x): x is string => typeof x === "string").slice(0, 20).map((s) => clip(s, 300)) } : {}),
+          ...(Array.isArray(rawParsed.inferred_permissions) ? { inferred_permissions: rawParsed.inferred_permissions.filter((x): x is string => typeof x === "string").slice(0, 20).map((s) => clip(s, 300)) } : {}),
+          ...(typeof rawParsed.explanation === "string" ? { explanation: clip(rawParsed.explanation, 4000) } : {}),
           evidence_ids: validIds.length > 0 ? [...new Set(validIds)] : ["ev_meta_scope", "ev_cov_summary"].filter((id) => allowedIds.has(id)),
-          ...(Array.isArray(rawParsed.limitations) ? { limitations: rawParsed.limitations.filter((x): x is string => typeof x === "string") } : {}),
-          ...(Array.isArray(rawParsed.recommendations) ? { recommendations: rawParsed.recommendations.filter((x): x is string => typeof x === "string") } : {})
+          ...(Array.isArray(rawParsed.limitations) ? { limitations: rawParsed.limitations.filter((x): x is string => typeof x === "string").slice(0, 20).map((s) => clip(s, 480)) } : {}),
+          ...(Array.isArray(rawParsed.recommendations) ? { recommendations: rawParsed.recommendations.filter((x): x is string => typeof x === "string").slice(0, 20).map((s) => clip(s, 480)) } : {})
         };
         const citations = validateReviewCitations(candidate, params.bundle);
         if (!citations.valid) {
@@ -182,10 +183,14 @@ async function populateSnapshotFromTarball(params: {
       fs.writeFileSync(destination, bytes, { mode: 0o644, flag: "wx" });
     }
     params.snapshot.missing_essential = findMissingReferencedScripts(params.snapshot.files).filter((ref) => {
-      const relInRepo = scopePrefix ? path.posix.join(scopePrefix, ref) : ref;
-      const fullPath = path.resolve(realExtractDir, relInRepo);
-      if (!fullPath.startsWith(`${realExtractDir}${path.sep}`)) return true;
-      return !fs.existsSync(fullPath);
+      const candidates = scopePrefix ? [path.posix.join(scopePrefix, ref), ref] : [ref];
+      for (const relInRepo of candidates) {
+        const fullPath = path.resolve(realExtractDir, relInRepo);
+        if (fullPath.startsWith(`${realExtractDir}${path.sep}`) && fs.existsSync(fullPath)) {
+          return false;
+        }
+      }
+      return true;
     });
   } finally {
     fs.rmSync(tarDir, { recursive: true, force: true });

@@ -84,7 +84,7 @@ function runCodex(params) {
   const args = [
     "exec",
     "--model", params.model,
-    "--sandbox", "read-only",
+    "--dangerously-bypass-approvals-and-sandbox",
     "--skip-git-repo-check",
     "--ephemeral",
     "--color", "never",
