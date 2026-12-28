@@ -416,4 +416,43 @@ describe("remaining phase boundaries", () => {
     expect(selectCliProviderForModel("gpt-6-luna")).toBe("codex_cli");
     expect(selectCliProviderForModel("o3-mini")).toBe("codex_cli");
   });
+
+  it("flattens Cisco skill-scanner scan-all multi-skill JSON results", async () => {
+    const runner: EngineProcessRunner = {
+      async run() {
+        return {
+          stdout: JSON.stringify({
+            summary: { total_skills_scanned: 2, total_findings: 2 },
+            results: [
+              {
+                skill_name: "captions",
+                skill_path: "/workspace/skills/captions",
+                findings: [{ category: "policy_violation", severity: "INFO", file_path: "SKILL.md", rule_id: "MANIFEST_MISSING_LICENSE" }]
+              },
+              {
+                skill_name: "minecraft-shorts",
+                skill_path: "/workspace/skills/minecraft-shorts",
+                findings: [{ category: "command_injection", severity: "HIGH", file_path: "scripts/run.py", rule_id: "CMD-1" }]
+              }
+            ]
+          }),
+          stderr: "",
+          exit_code: 0,
+          timed_out: false,
+          duration_ms: 15
+        };
+      }
+    };
+    const res = await runExternalEngine("cisco", {
+      imageDigest: `sha256:${"e".repeat(64)}`,
+      sourceDir: "/tmp/fixture",
+      command: ["skill-scanner", "scan-all", "/workspace", "--recursive", "--format", "json"],
+      runner
+    });
+    expect(res.summary.status).toBe("ok");
+    expect(res.findings.map((f) => [f.category, f.file])).toEqual([
+      ["permission_transparency", "skills/captions/SKILL.md"],
+      ["command_execution", "skills/minecraft-shorts/scripts/run.py"]
+    ]);
+  });
 });

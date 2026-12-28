@@ -175,13 +175,42 @@ function parseExternalEngineOutput(engine: EngineId, stdout: string): RawEngineF
     throw new Error("ENGINE_OUTPUT_INVALID_JSON");
   }
   const root = parsed && typeof parsed === "object" ? parsed as Record<string, unknown> : {};
-  if(root.execution_successful===false || (!Array.isArray(root.findings)&&!Array.isArray(root.issues)))throw new Error("ENGINE_RESULT_MISSING");
-  const candidates = Array.isArray(root.findings) ? root.findings : Array.isArray(root.issues) ? root.issues : [];
+  const hasResultsArray = Array.isArray(root.results);
+  if (root.execution_successful === false || (!Array.isArray(root.findings) && !Array.isArray(root.issues) && !hasResultsArray)) {
+    throw new Error("ENGINE_RESULT_MISSING");
+  }
+  const candidates: Array<Record<string, unknown>> = [];
+  if (Array.isArray(root.findings)) {
+    for (const item of root.findings) {
+      if (!item || typeof item !== "object") throw new Error("ENGINE_FINDING_INVALID");
+      candidates.push(item as Record<string, unknown>);
+    }
+  } else if (Array.isArray(root.issues)) {
+    for (const item of root.issues) {
+      if (!item || typeof item !== "object") throw new Error("ENGINE_FINDING_INVALID");
+      candidates.push(item as Record<string, unknown>);
+    }
+  } else if (hasResultsArray) {
+    for (const entry of root.results as unknown[]) {
+      if (!entry || typeof entry !== "object") continue;
+      const rec = entry as Record<string, unknown>;
+      const skillPath = typeof rec.skill_path === "string" ? rec.skill_path : "";
+      const relPrefix = skillPath.startsWith("/workspace/") ? skillPath.slice("/workspace/".length).replace(/^\/+|\/+$/g, "") : "";
+      const entryFindings = Array.isArray(rec.findings) ? rec.findings : [];
+      for (const item of entryFindings) {
+        if (!item || typeof item !== "object") throw new Error("ENGINE_FINDING_INVALID");
+        const f = { ...(item as Record<string, unknown>) };
+        const fp = f.file ?? f.file_path ?? f.path;
+        if (relPrefix && typeof fp === "string" && fp.trim() && !fp.startsWith("/") && !fp.startsWith(`${relPrefix}/`)) {
+          f.file_path = `${relPrefix}/${fp.trim()}`;
+        }
+        candidates.push(f);
+      }
+    }
+  }
   const severityMap: Record<string, FindingSeverity> = { INFO: "info", INFORMATIONAL: "info", LOW: "low", MEDIUM: "medium", MODERATE: "medium", HIGH: "high", CRITICAL: "critical", NONE: "info" };
   const findings: RawEngineFinding[] = [];
-  for (const item of candidates) {
-    if (!item || typeof item !== "object") throw new Error("ENGINE_FINDING_INVALID");
-    const value = item as Record<string, unknown>;
+  for (const value of candidates) {
     const severity = isFindingSeverity(value.severity) ? value.severity : severityMap[String(value.severity ?? "").toUpperCase()];
     const numericConfidence = typeof value.confidence === "number" ? value.confidence : undefined;
     const confidence = isFindingConfidence(value.confidence) ? value.confidence : numericConfidence !== undefined ? numericConfidence >= 0.75 ? "high" : numericConfidence >= 0.5 ? "medium" : "low" : "medium";

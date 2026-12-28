@@ -182,13 +182,32 @@ async function populateSnapshotFromTarball(params: {
       fs.mkdirSync(path.dirname(destination), { recursive: true, mode: 0o755 });
       fs.writeFileSync(destination, bytes, { mode: 0o644, flag: "wx" });
     }
+    const allRepoRelPaths: string[] = [];
+    const collectRepoPaths = (dir: string, relBase: string): void => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const rel = relBase ? `${relBase}/${entry.name}` : entry.name;
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name === ".git" || entry.name === "node_modules") continue;
+          collectRepoPaths(full, rel);
+        } else if (entry.isFile()) {
+          allRepoRelPaths.push(rel);
+        }
+      }
+    };
+    collectRepoPaths(realExtractDir, "");
+
     params.snapshot.missing_essential = findMissingReferencedScripts(params.snapshot.files).filter((ref) => {
-      const candidates = scopePrefix ? [path.posix.join(scopePrefix, ref), ref] : [ref];
+      const normalizedRef = ref.replace(/^\/+/, "");
+      const candidates = scopePrefix ? [path.posix.join(scopePrefix, normalizedRef), normalizedRef] : [normalizedRef];
       for (const relInRepo of candidates) {
         const fullPath = path.resolve(realExtractDir, relInRepo);
         if (fullPath.startsWith(`${realExtractDir}${path.sep}`) && fs.existsSync(fullPath)) {
           return false;
         }
+      }
+      if (allRepoRelPaths.some((p) => p === normalizedRef || p.endsWith(`/${normalizedRef}`))) {
+        return false;
       }
       return true;
     });
@@ -224,9 +243,13 @@ export function createProductionExecutor(config: ProductionWorkerConfig) {
       attemptDir,
       snapshot
     });
+    const hasRootSkillMd = fs.existsSync(path.join(attemptDir, "SKILL.md"));
+    const ciscoCommand = hasRootSkillMd
+      ? ["skill-scanner", "scan", "/workspace", "--use-behavioral", "--format", "json"]
+      : ["skill-scanner", "scan-all", "/workspace", "--recursive", "--use-behavioral", "--format", "json"];
     const [skillspector, cisco] = await Promise.all([
       runExternalEngine("skillspector", { imageDigest: config.scannerImageDigest, sourceDir: attemptDir, command: ["skillspector", "scan", "/workspace", "--no-llm", "--format", "json"], version: "2.14.0", ruleset: "static-no-llm", timeoutSeconds: 600 }),
-      runExternalEngine("cisco", { imageDigest: config.scannerImageDigest, sourceDir: attemptDir, command: ["skill-scanner", "scan", "/workspace", "--use-behavioral", "--format", "json"], version: "2.3.4", ruleset: "default-behavioral", timeoutSeconds: 600 })
+      runExternalEngine("cisco", { imageDigest: config.scannerImageDigest, sourceDir: attemptDir, command: ciscoCommand, version: "2.3.4", ruleset: "default-behavioral", timeoutSeconds: 600 })
     ]);
     if (signal.aborted) return { outcome: "failed", error_code: "CANCELED_DURING_SCAN" };
     const engineResults = [skillspector, cisco].map((result) => ({ ...result, summary: scannerSummary(result.summary, snapshot) }));
