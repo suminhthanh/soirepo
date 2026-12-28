@@ -289,10 +289,10 @@ export interface SnapshotLimits {
 }
 
 export const DEFAULT_SKILL_LIMITS: SnapshotLimits = {
-  maxTotalBytes: 50 * 1024 * 1024, // 50 MiB
-  maxFiles: 300,
+  maxTotalBytes: 100 * 1024 * 1024, // 100 MiB
+  maxFiles: 2000,
   maxFileBytes: 10 * 1024 * 1024, // 10 MiB
-  maxDepth: 25
+  maxDepth: 30
 };
 
 const IGNORED_STATIC_MEDIA_EXTS = new Set([
