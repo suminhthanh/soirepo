@@ -25,6 +25,261 @@ interface WorkerEnv extends RuntimeEnvLike {
 }
 
 const MAX_BODY_BYTES = 256 * 1024;
+const BADGE_HEAD_TTL_MS = 15 * 60 * 1000;
+const CURRENT_SKILL_POLICY = "skills-v1";
+const BADGE_COLORS: Record<string, string> = {
+  LOW_RISK: "#15803d",
+  CAUTION: "#ca8a04",
+  REVIEW: "#ea580c",
+  HIGH_RISK: "#dc2626",
+  BLOCKED: "#991b1b",
+  INCOMPLETE: "#6b7280",
+  STALE: "#d97706",
+  UNKNOWN: "#6b7280"
+};
+
+interface CachedHeadCheck {
+  status: "ok" | "error" | "rate_limited";
+  headCommit?: string;
+  etag?: string;
+  checkedAtMs: number;
+}
+const badgeHeadCache = new Map<string, CachedHeadCheck>();
+const badgeHeadInFlight = new Map<string, Promise<CachedHeadCheck>>();
+
+export function resetBadgeHeadCacheForTests(): void {
+  badgeHeadCache.clear();
+  badgeHeadInFlight.clear();
+}
+
+function renderBadgeSvg(label: string, color: string): string {
+  const safeLabel = escapeHtml(label);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="24" role="img" aria-label="${safeLabel}"><rect width="360" height="24" rx="4" fill="${color}"/><text x="10" y="16" fill="#ffffff" font-family="monospace" font-size="11">${safeLabel}</text></svg>`;
+}
+
+async function checkSuppression(
+  env: WorkerEnv,
+  params: { reportId?: string; scopeId?: string; repository?: string; nowIso?: string }
+): Promise<{ status: 200 } | { status: 410; reason_code: string } | { status: 503; error: string }> {
+  const nowIso = params.nowIso ?? new Date().toISOString();
+  const clauses: string[] = [];
+  const binds: unknown[] = [nowIso];
+  if (params.reportId) {
+    clauses.push("(target_type = 'report' AND target_value = ?)");
+    binds.push(params.reportId);
+  }
+  if (params.scopeId) {
+    clauses.push("(target_type = 'scope' AND target_value = ?)");
+    binds.push(params.scopeId);
+  }
+  if (params.repository) {
+    clauses.push("(target_type = 'repository' AND target_value = ?)");
+    binds.push(params.repository);
+  }
+  if (clauses.length === 0) return { status: 200 };
+  try {
+    const row = await env.DB.prepare(
+      `SELECT reason_code FROM suppressions WHERE domain_id = 'public' AND active = 1 AND (expires_at IS NULL OR expires_at > ?) AND (${clauses.join(" OR ")}) LIMIT 1`
+    ).bind(...binds).first<{ reason_code: string }>();
+    if (row) return { status: 410, reason_code: row.reason_code || "SUPPRESSED" };
+    return { status: 200 };
+  } catch {
+    return { status: 503, error: "SUPPRESSION_LIST_UNAVAILABLE" };
+  }
+}
+
+async function fetchGitHubHeadForBadge(env: WorkerEnv, repository: string, nowMs: number): Promise<CachedHeadCheck> {
+  const cached = badgeHeadCache.get(repository);
+  if (cached && nowMs - cached.checkedAtMs < BADGE_HEAD_TTL_MS && cached.status === "ok") {
+    return cached;
+  }
+  const existingInFlight = badgeHeadInFlight.get(repository);
+  if (existingInFlight) return existingInFlight;
+
+  const task = (async (): Promise<CachedHeadCheck> => {
+    const headers: Record<string, string> = {
+      Accept: "application/vnd.github+json",
+      "User-Agent": "SoiRepo/1.0 (+https://soirepo.zerobin.cc)",
+      "X-GitHub-Api-Version": "2022-11-28"
+    };
+    if (env.GITHUB_API_TOKEN) headers.Authorization = `Bearer ${env.GITHUB_API_TOKEN}`;
+    if (cached?.etag) headers["If-None-Match"] = cached.etag;
+    try {
+      const response = await fetch(`https://api.github.com/repos/${repository}/commits?per_page=1`, { headers });
+      if (response.status === 304 && cached?.headCommit) {
+        const refreshed: CachedHeadCheck = { status: "ok", headCommit: cached.headCommit, etag: cached.etag, checkedAtMs: nowMs };
+        badgeHeadCache.set(repository, refreshed);
+        return refreshed;
+      }
+      if (response.status === 403 || response.status === 429) {
+        return { status: "rate_limited", checkedAtMs: nowMs };
+      }
+      if (!response.ok) {
+        return { status: "error", checkedAtMs: nowMs };
+      }
+      const data = await response.json().catch(() => null) as Array<{ sha?: string }> | null;
+      const headCommit = Array.isArray(data) && typeof data[0]?.sha === "string" && /^[a-f0-9]{40}$/i.test(data[0].sha) ? data[0].sha.toLowerCase() : undefined;
+      if (!headCommit) return { status: "error", checkedAtMs: nowMs };
+      const etag = response.headers.get("etag") ?? undefined;
+      const result: CachedHeadCheck = { status: "ok", headCommit, ...(etag ? { etag } : {}), checkedAtMs: nowMs };
+      badgeHeadCache.set(repository, result);
+      return result;
+    } catch {
+      return { status: "error", checkedAtMs: nowMs };
+    } finally {
+      badgeHeadInFlight.delete(repository);
+    }
+  })();
+  badgeHeadInFlight.set(repository, task);
+  return task;
+}
+
+async function handleLiveBadge(env: WorkerEnv, scopeId: string): Promise<Response> {
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(scopeId)) {
+    return new Response(renderBadgeSvg("SoiSkill: UNKNOWN", BADGE_COLORS.UNKNOWN!), {
+      status: 200,
+      headers: { "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-SoiRepo-Badge-Status": "UNKNOWN" }
+    });
+  }
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const preSup = await checkSuppression(env, { scopeId, nowIso });
+  if (preSup.status === 503) return jsonResponse(503, { error: preSup.error }, { "Cache-Control": "no-store" });
+  if (preSup.status === 410) {
+    return new Response(renderBadgeSvg("SoiSkill: WITHDRAWN", "#991b1b"), {
+      status: 410,
+      headers: { "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "no-store", "X-SoiRepo-Suppressed": "true", "X-Content-Type-Options": "nosniff" }
+    });
+  }
+  const row = await env.DB.prepare(
+    "SELECT report_json FROM reports WHERE domain_id = 'public' AND scope_id = ? AND visibility = 'public' AND is_complete = 1 AND is_canonical = 1 ORDER BY created_at DESC LIMIT 1"
+  ).bind(scopeId).first<{ report_json: string }>();
+  const parsed = row ? parseObject(row.report_json) : null;
+  const check = validatePublicReportForWorker(parsed);
+  if (!check.valid || !check.report || check.report.fixture) {
+    return new Response(renderBadgeSvg("SoiSkill: UNKNOWN · no-report", BADGE_COLORS.UNKNOWN!), {
+      status: 200,
+      headers: { "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-SoiRepo-Badge-Status": "UNKNOWN" }
+    });
+  }
+  const report = check.report;
+  const repository = "repository" in report.target ? report.target.repository : undefined;
+  const postSup = await checkSuppression(env, { reportId: report.report_id, scopeId, repository, nowIso });
+  if (postSup.status === 503) return jsonResponse(503, { error: postSup.error }, { "Cache-Control": "no-store" });
+  if (postSup.status === 410) {
+    return new Response(renderBadgeSvg("SoiSkill: WITHDRAWN", "#991b1b"), {
+      status: 410,
+      headers: { "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "no-store", "X-SoiRepo-Suppressed": "true", "X-Content-Type-Options": "nosniff" }
+    });
+  }
+  const commit = "commit" in report.target && typeof report.target.commit === "string" ? report.target.commit : "";
+  const shortSha = commit ? commit.slice(0, 7) : "unknown";
+  const dateStr = report.created_at.slice(0, 10);
+  const headCheck = repository ? await fetchGitHubHeadForBadge(env, repository, nowMs) : { status: "error" as const, checkedAtMs: nowMs };
+  const remainingSec = Math.max(0, Math.floor((BADGE_HEAD_TTL_MS - (nowMs - headCheck.checkedAtMs)) / 1000));
+
+  let effectiveStatus: string = report.verdict;
+  if (!report.coverage.complete) {
+    effectiveStatus = report.verdict === "BLOCKED" ? "BLOCKED" : "INCOMPLETE";
+  } else if (headCheck.status !== "ok" || remainingSec === 0) {
+    effectiveStatus = "UNKNOWN";
+  } else if (report.policy !== CURRENT_SKILL_POLICY || (headCheck.headCommit && commit && headCheck.headCommit !== commit.toLowerCase())) {
+    effectiveStatus = "STALE";
+  }
+
+  const color = BADGE_COLORS[effectiveStatus] ?? "#6b7280";
+  const verifiedAt = new Date(headCheck.checkedAtMs).toISOString();
+  const label = `SoiSkill: ${effectiveStatus} · ${shortSha} · ${dateStr}`;
+  const cacheControl = effectiveStatus === "UNKNOWN" || remainingSec === 0
+    ? "no-store"
+    : `public, max-age=${Math.min(remainingSec, 900)}, must-revalidate`;
+
+  return new Response(renderBadgeSvg(label, color), {
+    status: 200,
+    headers: {
+      "Content-Type": "image/svg+xml; charset=utf-8",
+      "Cache-Control": cacheControl,
+      "X-Content-Type-Options": "nosniff",
+      "X-SoiRepo-Badge-Status": effectiveStatus,
+      "X-SoiRepo-Verified-At": verifiedAt
+    }
+  });
+}
+
+async function handleGitHubWebhook(env: WorkerEnv, request: Request): Promise<Response> {
+  const body = await readBoundedText(request);
+  if (!body.ok) return jsonResponse(413, { error: "PAYLOAD_TOO_LARGE" });
+  const expected = `sha256=${hmacSha256Hex(env.GITHUB_WEBHOOK_SECRET!, body.text)}`;
+  if (!timingSafeEqualStr(request.headers.get("x-hub-signature-256"), expected)) {
+    return jsonResponse(401, { error: "INVALID_GITHUB_SIGNATURE" });
+  }
+  const deliveryId = request.headers.get("x-github-delivery")?.trim() ?? "";
+  const eventName = request.headers.get("x-github-event")?.trim() ?? "";
+  if (!deliveryId || !/^[A-Za-z0-9._-]{4,128}$/.test(deliveryId) || !eventName || !/^[a-z0-9_.-]{1,64}$/i.test(eventName)) {
+    return jsonResponse(400, { error: "INVALID_GITHUB_WEBHOOK_HEADERS" });
+  }
+  const payload = parseObject(body.text);
+  if (!payload) return jsonResponse(400, { error: "INVALID_GITHUB_WEBHOOK_JSON" });
+
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const payloadHash = sha256Hex(JSON.stringify(payload));
+  const existing = await env.DB.prepare(
+    "SELECT payload_hash, request_id FROM inbox WHERE domain_id = 'public' AND channel = 'github' AND event_id = ?"
+  ).bind(deliveryId).first<{ payload_hash: string; request_id: string }>();
+  if (existing) {
+    if (existing.payload_hash !== payloadHash) {
+      return jsonResponse(409, { error: "IDEMPOTENCY_PAYLOAD_CONFLICT" });
+    }
+    return jsonResponse(200, { ok: true, deduped: true, delivery_id: deliveryId, event: eventName });
+  }
+
+  const repoObj = payload.repository && typeof payload.repository === "object" ? payload.repository as Record<string, unknown> : null;
+  const repoFullName = typeof repoObj?.full_name === "string" ? repoObj.full_name : undefined;
+  const action = typeof payload.action === "string" ? payload.action : undefined;
+  const senderObj = payload.sender && typeof payload.sender === "object" ? payload.sender as Record<string, unknown> : null;
+  const actorRef = repoFullName ?? (typeof senderObj?.login === "string" ? senderObj.login : "github");
+  const requestId = `gh_${crypto.randomBytes(10).toString("hex")}`;
+  const auditId = `aud_${crypto.randomBytes(10).toString("hex")}`;
+  const responseBody = { ok: true, delivery_id: deliveryId, event: eventName, ...(action ? { action } : {}) };
+
+  const statements: D1PreparedStatementLike[] = [
+    env.DB.prepare(
+      "INSERT OR IGNORE INTO inbox (domain_id, channel, event_id, payload_hash, received_at, request_id, http_status, outcome, response_json, expires_at) VALUES ('public', 'github', ?, ?, ?, ?, 200, 'cache_hit', ?, ?)"
+    ).bind(deliveryId, payloadHash, nowIso, requestId, JSON.stringify(responseBody), new Date(now.getTime() + 48 * 3600 * 1000).toISOString()),
+    env.DB.prepare(
+      "INSERT INTO audit_events (audit_id, domain_id, actor_ref, action, decision, reason_code, recorded_at) VALUES (?, 'public', ?, ?, ?, ?, ?)"
+    ).bind(auditId, actorRef, `github.webhook.${eventName}`, action ?? "received", deliveryId, nowIso)
+  ];
+
+  // If a tracked repository becomes private or is deleted, suppress it immediately in D1
+  if (eventName === "repository" && repoFullName && (action === "privatized" || action === "deleted" || repoObj?.private === true)) {
+    const supId = `sup_gh_${sha256Hex(`${repoFullName}:${deliveryId}`).slice(0, 16)}`;
+    statements.push(
+      env.DB.prepare(
+        "INSERT OR IGNORE INTO suppressions (suppression_id, domain_id, target_type, target_value, reason_code, active, recorded_at, expires_at) VALUES (?, 'public', 'repository', ?, ?, 1, ?, NULL)"
+      ).bind(supId, repoFullName, action === "deleted" ? "REPO_DELETED" : "REPO_PRIVATIZED", nowIso)
+    );
+  }
+
+  // Record CI workflow_run completion for our public repository and reconcile pending publications
+  if (eventName === "workflow_run" && repoFullName === (env.PUBLIC_REPOSITORY ?? "suminhthanh/soirepo")) {
+    const runObj = payload.workflow_run && typeof payload.workflow_run === "object" ? payload.workflow_run as Record<string, unknown> : null;
+    const conclusion = typeof runObj?.conclusion === "string" ? runObj.conclusion : undefined;
+    const headSha = typeof runObj?.head_sha === "string" && /^[a-f0-9]{40}$/i.test(runObj.head_sha) ? runObj.head_sha : undefined;
+    const wfName = typeof runObj?.name === "string" ? runObj.name : undefined;
+    if (action === "completed" && conclusion === "success" && headSha && wfName === "Registry Release") {
+      statements.push(
+        env.DB.prepare(
+          "UPDATE publications SET state = 'published', updated_at = ? WHERE domain_id = 'public' AND git_sha = ? AND state = 'pending'"
+        ).bind(nowIso, headSha)
+      );
+    }
+  }
+
+  await env.DB.batch(statements);
+  return jsonResponse(200, responseBody);
+}
 
 function jsonResponse(status: number, body: unknown, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", ...headers } });
@@ -463,10 +718,46 @@ export default {
     if (request.method === "GET" && (url.pathname === "/healthz" || url.pathname === "/")) return jsonResponse(cfg.valid ? 200 : 503, { service: "soirepo-gateway", ok: cfg.valid, config: cfg.redactedSummary, errors: cfg.valid ? [] : cfg.errors }, { "Cache-Control": "no-store" });
     if (!cfg.valid) return jsonResponse(503, { error: "MISCONFIGURED_RUNTIME", errors: cfg.errors });
     if (request.method === "GET" && url.pathname.startsWith("/status/")) { const token = url.pathname.slice("/status/".length); if (!/^[A-Za-z0-9_-]{16,128}$/.test(token)) return jsonResponse(404, { error: "STATUS_NOT_FOUND" }, { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" }); const row = await env.DB.prepare("SELECT s.work_id, w.state, w.kind, w.updated_at FROM subscriptions s JOIN works w ON w.domain_id = s.domain_id AND w.work_id = s.work_id WHERE s.request_id = ? LIMIT 1").bind(token).first<{ work_id: string; state: string; kind: string; updated_at: string }>(); if (!row) return jsonResponse(404, { error: "STATUS_NOT_FOUND" }, { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" }); return jsonResponse(200, row, { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" }); }
+    if (request.method === "GET" && url.pathname.startsWith("/api/v1/badges/") && url.pathname.endsWith(".svg")) {
+      const scopeId = url.pathname.slice("/api/v1/badges/".length, -".svg".length);
+      return handleLiveBadge(env, scopeId);
+    }
+    if (request.method === "GET" && url.pathname.startsWith("/api/v1/reports/") && url.pathname.endsWith(".json")) {
+      const reportId = url.pathname.slice("/api/v1/reports/".length, -".json".length);
+      if (!/^[A-Za-z0-9_-]{4,64}$/.test(reportId) || reportId.startsWith("r_fixture_")) {
+        return jsonResponse(404, { error: "REPORT_NOT_FOUND" }, { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
+      }
+      const preSup = await checkSuppression(env, { reportId });
+      if (preSup.status === 503) return jsonResponse(503, { error: preSup.error }, { "Cache-Control": "no-store" });
+      if (preSup.status === 410) return jsonResponse(410, { error: "REPORT_SUPPRESSED", reason_code: preSup.reason_code }, { "Cache-Control": "no-store", "X-SoiRepo-Suppressed": "true", "X-Robots-Tag": "noindex" });
+      const row = await env.DB.prepare("SELECT report_json FROM reports WHERE domain_id = 'public' AND report_id = ? AND visibility = 'public' AND is_complete = 1 AND is_canonical = 1 LIMIT 1").bind(reportId).first<{ report_json: string }>();
+      const parsed = row ? parseObject(row.report_json) : null;
+      const check = validatePublicReportForWorker(parsed);
+      if (!check.valid || !check.report || check.report.fixture) {
+        return jsonResponse(404, { error: "REPORT_NOT_FOUND" }, { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
+      }
+      const postSup = await checkSuppression(env, {
+        reportId: check.report.report_id,
+        scopeId: check.report.target.scope_id,
+        repository: "repository" in check.report.target ? check.report.target.repository : undefined
+      });
+      if (postSup.status === 503) return jsonResponse(503, { error: postSup.error }, { "Cache-Control": "no-store" });
+      if (postSup.status === 410) return jsonResponse(410, { error: "REPORT_SUPPRESSED", reason_code: postSup.reason_code }, { "Cache-Control": "no-store", "X-SoiRepo-Suppressed": "true", "X-Robots-Tag": "noindex" });
+      const etag = `"${sha256Hex(canonicalSerialize(check.report)).slice(0, 24)}"`;
+      return jsonResponse(200, check.report, { "Cache-Control": "public, max-age=300, must-revalidate", ETag: etag, "Access-Control-Allow-Origin": "*" });
+    }
     if (request.method === "GET" && url.pathname.startsWith("/r/")) {
       const reportId = url.pathname.slice("/r/".length).replace(/\/$/, "");
       if (!/^[A-Za-z0-9_-]{4,64}$/.test(reportId) || reportId.startsWith("r_fixture_")) {
         return jsonResponse(404, { error: "REPORT_NOT_FOUND" }, { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
+      }
+      const preSup = await checkSuppression(env, { reportId });
+      if (preSup.status === 503) return jsonResponse(503, { error: preSup.error }, { "Cache-Control": "no-store" });
+      if (preSup.status === 410) {
+        return new Response("<!doctype html><html lang=\"vi\"><head><meta charset=\"utf-8\"/><title>410 · Đã gỡ · SoiRepo</title></head><body><h1>410 Gone</h1><p>Báo cáo hoặc phạm vi này đã bị gỡ theo yêu cầu hoặc thay đổi quyền truy cập.</p></body></html>", {
+          status: 410,
+          headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-SoiRepo-Suppressed": "true", "X-Robots-Tag": "noindex" }
+        });
       }
       const row = await env.DB.prepare("SELECT report_json FROM reports WHERE domain_id = 'public' AND report_id = ? AND visibility = 'public' AND is_complete = 1 AND is_canonical = 1 LIMIT 1").bind(reportId).first<{ report_json: string }>();
       const parsed = row ? parseObject(row.report_json) : null;
@@ -474,15 +765,27 @@ export default {
       if (!check.valid || !check.report || check.report.fixture) {
         return jsonResponse(404, { error: "REPORT_NOT_FOUND" }, { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
       }
+      const postSup = await checkSuppression(env, {
+        reportId: check.report.report_id,
+        scopeId: check.report.target.scope_id,
+        repository: "repository" in check.report.target ? check.report.target.repository : undefined
+      });
+      if (postSup.status === 503) return jsonResponse(503, { error: postSup.error }, { "Cache-Control": "no-store" });
+      if (postSup.status === 410) {
+        return new Response("<!doctype html><html lang=\"vi\"><head><meta charset=\"utf-8\"/><title>410 · Đã gỡ · SoiRepo</title></head><body><h1>410 Gone</h1><p>Báo cáo hoặc phạm vi này đã bị gỡ theo yêu cầu hoặc thay đổi quyền truy cập.</p></body></html>", {
+          status: 410,
+          headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-SoiRepo-Suppressed": "true", "X-Robots-Tag": "noindex" }
+        });
+      }
       const wantsJson = url.searchParams.get("format") === "json" || (request.headers.get("accept") ?? "").includes("application/json");
       if (wantsJson) {
-        return jsonResponse(200, check.report, { "Cache-Control": "public, max-age=300" });
+        return jsonResponse(200, check.report, { "Cache-Control": "public, max-age=300, must-revalidate" });
       }
       return new Response(renderPublicReportHtml(check.report), {
         status: 200,
         headers: {
           "Content-Type": "text/html; charset=utf-8",
-          "Cache-Control": "public, max-age=300",
+          "Cache-Control": "public, max-age=300, must-revalidate",
           "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
           "X-Content-Type-Options": "nosniff",
           "Referrer-Policy": "strict-origin-when-cross-origin"
@@ -493,7 +796,7 @@ export default {
     if (request.method === "POST" && url.pathname === "/internal/v1/leases") { if (!timingSafeEqualStr(request.headers.get("authorization"), `Bearer ${env.WORKER_AUTH_TOKEN}`)) return jsonResponse(403, { error: "FORBIDDEN_WORKER" }); return handleLease(env, request); }
     const heartbeat = url.pathname.match(/^\/internal\/v1\/jobs\/([A-Za-z0-9_-]{4,64})\/heartbeat$/); if (request.method === "POST" && heartbeat) { if (!timingSafeEqualStr(request.headers.get("authorization"), `Bearer ${env.WORKER_AUTH_TOKEN}`)) return jsonResponse(403, { error: "FORBIDDEN_WORKER" }); return handleHeartbeat(env, request, heartbeat[1]!); }
     const result = url.pathname.match(/^\/internal\/v1\/jobs\/([A-Za-z0-9_-]{4,64})\/result$/); if (request.method === "POST" && result) { if (!timingSafeEqualStr(request.headers.get("authorization"), `Bearer ${env.WORKER_AUTH_TOKEN}`)) return jsonResponse(403, { error: "FORBIDDEN_WORKER" }); return handleResult(env, request, result[1]!); }
-    if (request.method === "POST" && url.pathname === "/hooks/github") { const body = await readBoundedText(request); if (!body.ok) return jsonResponse(413, { error: "PAYLOAD_TOO_LARGE" }); const expected = `sha256=${hmacSha256Hex(env.GITHUB_WEBHOOK_SECRET!, body.text)}`; if (!timingSafeEqualStr(request.headers.get("x-hub-signature-256"), expected)) return jsonResponse(401, { error: "INVALID_GITHUB_SIGNATURE" }); return jsonResponse(200, { ok: true, delivery_id: request.headers.get("x-github-delivery") }); }
+    if (request.method === "POST" && url.pathname === "/hooks/github") return handleGitHubWebhook(env, request);
     return jsonResponse(404, { error: "NOT_FOUND" });
   },
   async queue(batch: { messages: Array<{ body: unknown; ack(): void }> }, env: WorkerEnv): Promise<void> {

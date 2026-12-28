@@ -6,12 +6,12 @@
   "compatibility_flags": [
     "nodejs_compat"
   ],
-  "workers_dev": true,
+  "workers_dev": false,
   "observability": {
-    "enabled": false
+    "enabled": true
   },
   "vars": {
-    "APP_ENV": "staging",
+    "APP_ENV": "production",
     "PUBLIC_REPOSITORY": "suminhthanh/soirepo",
     "PUBLIC_BASE_URL": "https://soirepo.zerobin.cc",
     "AI_REVIEWER": "openai_responses",
@@ -72,6 +72,10 @@
   },
   "routes": [
     {
+      "pattern": "soirepo.zerobin.cc/healthz",
+      "zone_name": "zerobin.cc"
+    },
+    {
       "pattern": "soirepo.zerobin.cc/hooks/*",
       "zone_name": "zerobin.cc"
     },
@@ -85,6 +89,14 @@
     },
     {
       "pattern": "soirepo.zerobin.cc/r/*",
+      "zone_name": "zerobin.cc"
+    },
+    {
+      "pattern": "soirepo.zerobin.cc/api/v1/badges/*",
+      "zone_name": "zerobin.cc"
+    },
+    {
+      "pattern": "soirepo.zerobin.cc/api/v1/reports/*",
       "zone_name": "zerobin.cc"
     }
   ]

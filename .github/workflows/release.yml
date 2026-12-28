@@ -1,12 +1,22 @@
 name: Registry Release
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "registry/releases/**"
+      - "registry/index.json"
   workflow_dispatch:
     inputs:
       release_digest:
-        description: "Expected sha256 digest of release manifest"
-        required: true
+        description: "Optional expected sha256 digest of release manifest"
+        required: false
         type: string
+      create_github_release:
+        description: "Create GitHub Release after digest verification"
+        required: false
+        default: false
+        type: boolean
 
 permissions: {}
 
@@ -20,6 +30,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    outputs:
+      payload_digest: ${{ steps.verify_digest.outputs.payload_digest }}
+      release_id: ${{ steps.verify_digest.outputs.release_id }}
     steps:
       - name: Checkout main
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -31,18 +44,59 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "24"
+          cache: "pnpm"
       - name: Install and verify registry integrity and expected release digest
+        id: verify_digest
         env:
           EXPECTED_DIGEST: ${{ inputs.release_digest }}
         run: |
-          if [[ ! "$EXPECTED_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+          if [ -n "$EXPECTED_DIGEST" ] && [[ ! "$EXPECTED_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
             echo "Invalid release_digest format; expected sha256:<64-hex>" >&2
             exit 1
           fi
           pnpm install --frozen-lockfile && pnpm test:registry && pnpm test:routing
-          ACTUAL_DIGEST="$(pnpm exec tsx apps/cli/src/index.ts build-registry . --json | node -e 'const d = JSON.parse(require("node:fs").readFileSync(0,"utf8")); process.stdout.write(d.payload_digest ?? "");')"
-          if [[ "$ACTUAL_DIGEST" != "$EXPECTED_DIGEST" ]]; then
+          BUILD_JSON="$(pnpm exec tsx apps/cli/src/index.ts build-registry . --json)"
+          ACTUAL_DIGEST="$(printf '%s' "$BUILD_JSON" | node -e 'const d = JSON.parse(require("node:fs").readFileSync(0,"utf8")); process.stdout.write(d.payload_digest ?? "");')"
+          RELEASE_ID="$(printf '%s' "$BUILD_JSON" | node -e 'const d = JSON.parse(require("node:fs").readFileSync(0,"utf8")); process.stdout.write(d.release_id ?? "");')"
+          if [ -z "$ACTUAL_DIGEST" ] || [[ ! "$ACTUAL_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "Failed to compute valid release payload digest" >&2
+            exit 1
+          fi
+          if [ -n "$EXPECTED_DIGEST" ] && [[ "$ACTUAL_DIGEST" != "$EXPECTED_DIGEST" ]]; then
             echo "Release digest mismatch: expected=$EXPECTED_DIGEST actual=$ACTUAL_DIGEST" >&2
             exit 1
           fi
-          echo "Verified release payload digest: $ACTUAL_DIGEST"
+          echo "payload_digest=${ACTUAL_DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "release_id=${RELEASE_ID}" >> "$GITHUB_OUTPUT"
+          echo "Verified release payload digest: $ACTUAL_DIGEST ($RELEASE_ID)"
+
+  publish:
+    needs: verify
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.create_github_release == true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Create or verify immutable GitHub Release record
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RELEASE_ID: ${{ needs.verify.outputs.release_id }}
+          PAYLOAD_DIGEST: ${{ needs.verify.outputs.payload_digest }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          if [[ ! "$RELEASE_ID" =~ ^[A-Za-z0-9._-]{3,64}$ ]]; then
+            echo "Invalid release_id: $RELEASE_ID" >&2
+            exit 1
+          fi
+          TAG="registry-${RELEASE_ID}"
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            echo "Release $TAG already exists (no-clobber idempotent no-op)"
+            exit 0
+          fi
+          gh release create "$TAG" \
+            --repo "$REPO" \
+            --target "$TARGET_SHA" \
+            --title "SoiRepo Registry ${RELEASE_ID}" \
+            --notes "Verified registry release \`${RELEASE_ID}\` at \`${TARGET_SHA}\` with payload digest \`${PAYLOAD_DIGEST}\`."
