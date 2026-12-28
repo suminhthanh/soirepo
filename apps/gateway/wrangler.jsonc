@@ -18,7 +18,7 @@
     "AI_GATEWAY_BASE_URL": "https://api.zerobin.cc/v1",
     "AI_MODEL": "gpt-6-luna",
     "DAILY_AI_BUDGET_USD": "0",
-    "DAILY_REVIEW_LIMIT": "3",
+    "DAILY_REVIEW_LIMIT": "50",
     "DAILY_VIDEO_LIMIT": "1",
     "TELEGRAM_USERNAME": "SoiRepoBot",
     "VIDEO_ENABLED": "false",

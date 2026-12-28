@@ -289,10 +289,10 @@ export interface SnapshotLimits {
 }
 
 export const DEFAULT_SKILL_LIMITS: SnapshotLimits = {
-  maxTotalBytes: 20 * 1024 * 1024, // 20 MiB
-  maxFiles: 100,
-  maxFileBytes: 5 * 1024 * 1024, // 5 MiB
-  maxDepth: 20
+  maxTotalBytes: 50 * 1024 * 1024, // 50 MiB
+  maxFiles: 300,
+  maxFileBytes: 10 * 1024 * 1024, // 10 MiB
+  maxDepth: 25
 };
 
 const IGNORED_STATIC_MEDIA_EXTS = new Set([
@@ -887,6 +887,7 @@ export class GitHubSourceClient {
     domain_id?: string;
     limits?: Partial<SnapshotLimits>;
     contentMode?: "blobs" | "metadata";
+    allowMultiSkillRoot?: boolean;
   } = {}): Promise<{ snapshot: SkillSnapshot; target: GitHubResolvedTarget }> {
     const deadlineMs = Date.now() + this.timeoutMs;
     const limits: SnapshotLimits = { ...DEFAULT_SKILL_LIMITS, ...options.limits };
@@ -918,8 +919,10 @@ export class GitHubSourceClient {
     if (!Array.isArray(tree.tree) || tree.tree.some((entry) => !entry.path || !entry.type || !entry.sha)) throw new SourceError("TREE_INVALID", "Malformed GitHub tree");
     const skillPaths = discoverSkillPaths(tree.tree.filter((entry) => entry.type === "blob").map((entry) => entry.path!)).filter((dir) => scopePath === "." || dir === scopePath || dir.startsWith(`${scopePath}/`));
     if (skillPaths.length === 0) throw new SourceError("NO_SKILL", "SKILL.md missing");
-    if (skillPaths.length > 1 && (parsed.inputKind === "repo" || !skillPaths.includes(scopePath))) throw new SkillChoiceRequired(metadata.full_name, commit, skillPaths);
-    const selectedScopePath = skillPaths.includes(scopePath) ? scopePath : skillPaths[0]!;
+    if (!options.allowMultiSkillRoot && skillPaths.length > 1 && (parsed.inputKind === "repo" || !skillPaths.includes(scopePath))) throw new SkillChoiceRequired(metadata.full_name, commit, skillPaths);
+    const selectedScopePath = options.allowMultiSkillRoot
+      ? scopePath
+      : skillPaths.includes(scopePath) ? scopePath : skillPaths[0]!;
     if (normalizePosixPath(selectedScopePath) !== selectedScopePath || selectedScopePath.length > 512 || /[?#]/.test(selectedScopePath)) throw new SourceError("UNSAFE_PATH", "Unsafe skill directory");
     const prefix = selectedScopePath === "." ? "" : `${normalizePosixPath(selectedScopePath)}/`;
     const entries = (tree.tree ?? []).filter((entry) => {

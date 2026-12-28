@@ -2,11 +2,14 @@ import { GitHubSourceClient, parseGitHubSkillInput, SkillChoiceRequired } from "
 export interface RuntimeGitHubTarget {
   repository_id: string; repository: string; commit_sha: string; scope_path: string; license_spdx: string; scope_id: string; target_key: string; snapshot_hash: string; file_count: number; total_bytes: number; choices?: string[];
 }
-export async function resolveGitHubSkillTarget(rawUrl: string, options: { token?: string; fetchImpl?: typeof fetch } = {}): Promise<RuntimeGitHubTarget> {
+export async function resolveGitHubSkillTarget(rawUrl: string, options: { token?: string; fetchImpl?: typeof fetch; allowMultiSkillRoot?: boolean } = {}): Promise<RuntimeGitHubTarget> {
   const parsed = parseGitHubSkillInput(rawUrl);
   if ((parsed.inputKind === "raw" || parsed.inputKind === "blob") && !new URL(rawUrl).pathname.endsWith("/SKILL.md")) throw new Error("INVALID_SKILL_FILE");
   try {
-    const { snapshot, target } = await new GitHubSourceClient(options).fetchSkillSnapshot(parsed, { contentMode: "metadata" });
+    const { snapshot, target } = await new GitHubSourceClient(options).fetchSkillSnapshot(parsed, {
+      contentMode: "metadata",
+      ...(options.allowMultiSkillRoot ? { allowMultiSkillRoot: true } : {})
+    });
     return { ...target, scope_id: snapshot.scope_id, target_key: snapshot.target_key, file_count: snapshot.files.length, total_bytes: snapshot.total_bytes };
   } catch (error) {
     if (error instanceof SkillChoiceRequired) {

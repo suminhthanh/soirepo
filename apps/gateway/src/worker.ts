@@ -281,7 +281,7 @@ async function handleTelegram(env: WorkerEnv, update: Record<string, unknown>, n
     }
     const actor = actorKey(cbFrom.id, env.PSEUDONYM_HMAC_KEY!);
     const threadId = typeof cbMsg?.message_thread_id === "number" ? cbMsg.message_thread_id : undefined;
-    const match = cbData.match(/^pick:(pl_[a-f0-9]{12}):(\d{1,2})$/);
+    const match = cbData.match(/^pick:(pl_[a-f0-9]{12}):(\d{1,2}|all)$/);
     if (!match) {
       if (cbId) await answerTelegramCallback(env, cbId, "Lựa chọn không hợp lệ.");
       return { ok: true, ignored: "unknown_callback_data" };
@@ -295,26 +295,28 @@ async function handleTelegram(env: WorkerEnv, update: Record<string, unknown>, n
       return { ok: true, action: "consent_required" };
     }
     const planId = match[1]!;
-    const idx = Number(match[2]!);
+    const selection = match[2]!;
     const plan = await env.DB.prepare("SELECT repository, commit_sha, selected_paths_json FROM multi_skill_plans WHERE domain_id = 'public' AND plan_id = ? AND actor_key = ? LIMIT 1").bind(planId, actor).first<{ repository: string; commit_sha: string; selected_paths_json: string }>();
     if (!plan) {
       if (cbId) await answerTelegramCallback(env, cbId, "Phiên chọn skill đã hết hạn, vui lòng gửi lại URL.");
       return { ok: true, action: "plan_not_found" };
     }
+    const scanWholeRepo = selection === "all";
     let paths: string[] = [];
     try { paths = JSON.parse(plan.selected_paths_json) as string[]; } catch { paths = []; }
-    const chosenPath = paths[idx];
+    const chosenPath = scanWholeRepo ? "." : paths[Number(selection)];
     if (!chosenPath) {
       if (cbId) await answerTelegramCallback(env, cbId, "Không tìm thấy skill đã chọn.");
       return { ok: true, action: "choice_out_of_range" };
     }
-    if (cbId) await answerTelegramCallback(env, cbId, `Đang tạo yêu cầu quét ${chosenPath}...`);
+    const label = scanWholeRepo ? `toàn bộ repo (${paths.length} skills)` : chosenPath;
+    if (cbId) await answerTelegramCallback(env, cbId, `Đang tạo yêu cầu quét ${label}...`);
     const chosenUrl = chosenPath === "."
       ? `https://github.com/${plan.repository}/tree/${plan.commit_sha}`
       : `https://github.com/${plan.repository}/tree/${plan.commit_sha}/${chosenPath}`;
     let target: RuntimeGitHubTarget;
     try {
-      target = await resolveGitHubSkillTarget(chosenUrl, { token: env.GITHUB_API_TOKEN });
+      target = await resolveGitHubSkillTarget(chosenUrl, { token: env.GITHUB_API_TOKEN, allowMultiSkillRoot: scanWholeRepo });
     } catch (error) {
       await sendTelegramReply(env, cbChat.id, `Không thể xác định bản GitHub an toàn (${error instanceof Error ? error.message : "GITHUB_RESOLUTION_FAILED"}). Không trừ lượt.`, threadId);
       return { ok: true, action: "target_resolution_failed" };
@@ -322,7 +324,7 @@ async function handleTelegram(env: WorkerEnv, update: Record<string, unknown>, n
     const eventId = `tg:${env.TELEGRAM_USERNAME ?? "bot"}:${String(update.update_id)}`;
     const response = await admitResolvedTarget(env, { eventId, payloadHash: sha256Hex(JSON.stringify(update)), actor, target, focus: "summary", deliveryRef: "telegram", now, chatId: cbChat.id, messageId: typeof cbMsg?.message_id === "number" ? cbMsg.message_id : Number(update.update_id), ...(threadId === undefined ? {} : { threadId }) });
     const base = env.PUBLIC_BASE_URL ?? "https://soirepo.zerobin.cc";
-    await sendTelegramReply(env, cbChat.id, response.outcome === "cache_hit" ? `Đã có báo cáo (${chosenPath}): ${base}/r/${String(response.report_id)}` : response.outcome === "reserved" ? `Đã nhận yêu cầu ${String(response.work_id)} (${chosenPath}). Theo dõi: ${base}/status/${String(response.request_id)}` : response.outcome === "joined" ? `Đã nối vào công việc ${String(response.work_id)} (${chosenPath}).` : `Yêu cầu chưa được nhận: ${String(response.reason ?? "unknown")}`, threadId);
+    await sendTelegramReply(env, cbChat.id, response.outcome === "cache_hit" ? `Đã có báo cáo (${label}): ${base}/r/${String(response.report_id)}` : response.outcome === "reserved" ? `Đã nhận yêu cầu ${String(response.work_id)} (${label}). Theo dõi: ${base}/status/${String(response.request_id)}` : response.outcome === "joined" ? `Đã nối vào công việc ${String(response.work_id)} (${label}).` : `Yêu cầu chưa được nhận: ${String(response.reason ?? "unknown")}`, threadId);
     return response;
   }
   const msg = (update.message ?? update.edited_message) as Record<string, unknown> | undefined; if (!msg || typeof msg !== "object") return { ok: true, ignored: "no_message" };
@@ -344,7 +346,10 @@ async function handleTelegram(env: WorkerEnv, update: Record<string, unknown>, n
     const planId = `pl_${crypto.randomBytes(6).toString("hex")}`;
     const nowIso = now.toISOString();
     await env.DB.prepare("INSERT INTO multi_skill_plans (plan_id, domain_id, actor_key, repository_id, repository, commit_sha, selected_paths_json, next_index, state, created_at, updated_at) VALUES (?, 'public', ?, ?, ?, ?, ?, 0, 'active', ?, ?)").bind(planId, actor, target.repository_id || "unknown", target.repository, target.commit_sha, JSON.stringify(choices), nowIso, nowIso).run();
-    const keyboard = choices.slice(0, 12).map((skillPath, idx) => ([{ text: `🔍 ${skillPath}`, callback_data: `pick:${planId}:${idx}` }]));
+    const keyboard = [
+      [{ text: `🌐 Quét hết cả repo (${choices.length} skills)`, callback_data: `pick:${planId}:all` }],
+      ...choices.slice(0, 12).map((skillPath, idx) => ([{ text: `🔍 ${skillPath}`, callback_data: `pick:${planId}:${idx}` }]))
+    ];
     await sendTelegramReply(
       env,
       chat.id,

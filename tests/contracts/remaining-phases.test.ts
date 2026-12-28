@@ -343,10 +343,35 @@ describe("remaining phase boundaries", () => {
     });
     const parsed = parseGitHubSkillInput("https://github.com/acme/huge-skill");
     const { snapshot } = await client.fetchSkillSnapshot(parsed, { contentMode: "metadata" });
-    expect(snapshot.files.length).toBe(100);
-    expect(snapshot.truncated).toBe(true);
+    expect(snapshot.files.length).toBe(251);
+    expect(snapshot.truncated).toBe(false);
     expect(urls.filter((u) => u.includes("/git/blobs/")).length).toBe(0);
     expect(urls.length).toBeLessThanOrEqual(4);
+  });
+
+  it("allows scanning an entire multi-skill repo when allowMultiSkillRoot is true", async () => {
+    const commit = "7".repeat(40);
+    const client = new GitHubSourceClient({
+      fetchImpl: async (input) => {
+        const url = String(input);
+        if (url.endsWith("/repos/acme/multi-skill")) {
+          return new Response(JSON.stringify({ id: 300, full_name: "acme/multi-skill", private: false, visibility: "public", default_branch: "main", license: { spdx_id: "MIT" } }), { status: 200 });
+        }
+        if (url.endsWith("/git/ref/heads/main")) return new Response(JSON.stringify({ object: { sha: commit } }), { status: 200 });
+        if (url.endsWith("/commits/main")) return new Response(JSON.stringify({ sha: commit }), { status: 200 });
+        if (url.includes(`/git/trees/${commit}?recursive=1`)) {
+          return new Response(JSON.stringify({ truncated: false, tree: [
+            { path: "skills/a/SKILL.md", mode: "100644", type: "blob", sha: "1".repeat(40), size: 10 },
+            { path: "skills/b/SKILL.md", mode: "100644", type: "blob", sha: "2".repeat(40), size: 10 }
+          ] }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ message: "missing" }), { status: 404 });
+      }
+    });
+    const parsed = parseGitHubSkillInput("https://github.com/acme/multi-skill");
+    const { snapshot } = await client.fetchSkillSnapshot(parsed, { contentMode: "metadata", allowMultiSkillRoot: true });
+    expect(snapshot.path).toBe(".");
+    expect(snapshot.files.map((f) => f.path)).toEqual(["skills/a/SKILL.md", "skills/b/SKILL.md"]);
   });
 
   it("maps Cisco Skill Scanner categories and defaults missing file_path to SKILL.md", async () => {

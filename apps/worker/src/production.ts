@@ -203,7 +203,11 @@ export function createProductionExecutor(config: ProductionWorkerConfig) {
     if (signal.aborted) return { outcome: "failed", error_code: "CANCELED_BEFORE_FETCH" };
     const parsed = parseGitHubSkillInput(`https://github.com/${lease.spec.repository}/tree/${lease.spec.commit_sha}/${lease.spec.scope_path === "." ? "" : lease.spec.scope_path}`);
     const source = new GitHubSourceClient({ token: config.githubToken, timeoutMs: 60_000 });
-    const { snapshot } = await source.fetchSkillSnapshot(parsed, { domain_id: lease.spec.domain_id, contentMode: "metadata" });
+    const { snapshot } = await source.fetchSkillSnapshot(parsed, {
+      domain_id: lease.spec.domain_id,
+      contentMode: "metadata",
+      ...(lease.spec.scope_path === "." ? { allowMultiSkillRoot: true } : {})
+    });
     if (snapshot.commit !== lease.spec.commit_sha || snapshot.scope_id !== lease.spec.scope_id || snapshot.target_key !== lease.spec.target_key || snapshot.snapshot_hash !== lease.spec.snapshot_hash) {
       return { outcome: "failed", error_code: "FETCHED_SNAPSHOT_BINDING_MISMATCH" };
     }
@@ -216,8 +220,8 @@ export function createProductionExecutor(config: ProductionWorkerConfig) {
       snapshot
     });
     const [skillspector, cisco] = await Promise.all([
-      runExternalEngine("skillspector", { imageDigest: config.scannerImageDigest, sourceDir: attemptDir, command: ["skillspector", "scan", "/workspace", "--no-llm", "--format", "json"], version: "2.14.0", ruleset: "static-no-llm", timeoutSeconds: 300 }),
-      runExternalEngine("cisco", { imageDigest: config.scannerImageDigest, sourceDir: attemptDir, command: ["skill-scanner", "scan", "/workspace", "--use-behavioral", "--format", "json"], version: "2.3.4", ruleset: "default-behavioral", timeoutSeconds: 300 })
+      runExternalEngine("skillspector", { imageDigest: config.scannerImageDigest, sourceDir: attemptDir, command: ["skillspector", "scan", "/workspace", "--no-llm", "--format", "json"], version: "2.14.0", ruleset: "static-no-llm", timeoutSeconds: 600 }),
+      runExternalEngine("cisco", { imageDigest: config.scannerImageDigest, sourceDir: attemptDir, command: ["skill-scanner", "scan", "/workspace", "--use-behavioral", "--format", "json"], version: "2.3.4", ruleset: "default-behavioral", timeoutSeconds: 600 })
     ]);
     if (signal.aborted) return { outcome: "failed", error_code: "CANCELED_DURING_SCAN" };
     const engineResults = [skillspector, cisco].map((result) => ({ ...result, summary: scannerSummary(result.summary, snapshot) }));
@@ -243,7 +247,7 @@ export function createProductionExecutor(config: ProductionWorkerConfig) {
         gatewayBaseUrl: config.aiGatewayBaseUrl,
         cliProvider,
         locale: "vi",
-        timeoutMs: 240_000
+        timeoutMs: 360_000
       });
     } else {
       const budget = new AiBudgetLedger(config.dailyBudgetUsd ?? 0);
